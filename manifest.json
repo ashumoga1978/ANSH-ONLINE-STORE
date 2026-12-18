@@ -1,0 +1,15 @@
+{
+  "name": "ANSH ONLINE STORE",
+  "short_name": "ANSH Store",
+  "start_url": "/ANSH-ONLINE-STORE/",
+  "display": "standalone",
+  "background_color": "#312e81",
+  "theme_color": "#312e81",
+  "icons": [
+    {
+      "src": "logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
