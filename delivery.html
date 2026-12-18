@@ -72,7 +72,7 @@ th,td{text-align:left;padding:7px;border-bottom:1px solid #e2e8f0;font-size:12px
   <section id="authScreen" class="card login">
     <h2 style="margin:0 0 6px;color:#0f766e">🔐 Delivery Partner Login</h2>
     <p class="muted" style="margin-top:0">Enter the exact 10-digit mobile number registered by the Admin in ANSH Admin Panel.</p>
-    <div class="field">Registered Mobile Number *<input id="dpPhoneInput" inputmode="numeric" maxlength="10" placeholder="98XXXXXXXX"></div>
+    <div class="field">Registered Mobile Number *<input id="dpPhoneInput" inputmode="numeric" maxlength="13" placeholder="98XXXXXXXX"></div>
     <button id="sendOtpBtn" type="button" style="width:100%">📩 Verify Number & Send OTP</button>
     <div id="otpNotice" class="otp-banner hidden"></div>
     <div id="otpStep" class="hidden">
@@ -221,30 +221,63 @@ async function pullCloud(){
 }
 setInterval(pullCloud, 4000);
 
+function cleanPhone10(p){
+  const digits = String(p || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
 $("sendOtpBtn").addEventListener("click", async ()=>{
-  $("authErr").textContent="";
-  const phone = $("dpPhoneInput").value.trim();
-  if(!/^\d{10}$/.test(phone)) return $("authErr").textContent="Please enter a valid 10-digit mobile number.";
-  await pullCloud();
-  const match = dps.find(d=>String(d.phone).trim()===phone);
-  if(!match) return $("authErr").textContent="This mobile number is not registered as a Delivery Partner by Admin.";
-  generatedOtp = String(Math.floor(100000 + Math.random()*900000));
-  $("otpNotice").textContent = `OTP for ${match.name} (${phone}): ${generatedOtp}`;
-  $("otpNotice").classList.remove("hidden");
-  $("otpStep").classList.remove("hidden");
-  $("dpOtpInput").value="";
-  $("dpOtpInput").focus();
-  toast("📩 OTP sent!");
+  const errEl = $("authErr");
+  const btn = $("sendOtpBtn");
+  errEl.textContent = "";
+  const phone = cleanPhone10($("dpPhoneInput").value);
+  if(!/^\d{10}$/.test(phone)){
+    errEl.textContent = "Please enter a valid 10-digit mobile number.";
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = "Checking registered number...";
+  try{
+    const res = await fetch(CLOUD_URL + "/delivery_persons.json?t=" + Date.now());
+    if(!res.ok){
+      throw new Error("Server error (" + res.status + "). Check Firebase rules.");
+    }
+    const dpD = await res.json();
+    dps = dpD && typeof dpD === "object" ? Object.values(dpD).filter(Boolean) : [];
+    setSync(true, "Live Connected ✓");
+    if(!dps.length){
+      errEl.textContent = "No delivery partners are registered in Admin Panel yet. Please add your number in Admin App → Delivery & Boys first.";
+      return;
+    }
+    const match = dps.find(d => cleanPhone10(d.phone) === phone);
+    if(!match){
+      errEl.textContent = "Mobile number " + phone + " is not registered by Admin. Please check the number in Admin App → Delivery & Boys.";
+      return;
+    }
+    generatedOtp = String(Math.floor(100000 + Math.random()*900000));
+    $("otpNotice").textContent = `OTP for ${match.name} (${phone}): ${generatedOtp}`;
+    $("otpNotice").classList.remove("hidden");
+    $("otpStep").classList.remove("hidden");
+    $("dpOtpInput").value = "";
+    $("dpOtpInput").focus();
+    toast("📩 OTP sent!");
+  }catch(e){
+    setSync(false, "Connection Error");
+    errEl.textContent = "Could not connect to server: " + e.message + ". Please check your internet connection.";
+  }finally{
+    btn.disabled = false;
+    btn.textContent = "📩 Verify Number & Send OTP";
+  }
 });
 
 $("loginBtn").addEventListener("click", ()=>{
-  $("authErr").textContent="";
-  const phone = $("dpPhoneInput").value.trim();
-  const otp = $("dpOtpInput").value.trim();
-  if(!generatedOtp) return $("authErr").textContent="Please tap Verify Number & Send OTP first.";
-  if(otp !== generatedOtp) return $("authErr").textContent="Invalid OTP. Please enter the correct 6-digit OTP.";
-  const match = dps.find(d=>String(d.phone).trim()===phone);
-  if(!match) return $("authErr").textContent="Account not found. Contact Admin.";
+  $("authErr").textContent = "";
+  const phone = cleanPhone10($("dpPhoneInput").value);
+  const otp = String($("dpOtpInput").value || "").trim();
+  if(!generatedOtp) return $("authErr").textContent = "Please tap Verify Number & Send OTP first.";
+  if(otp !== generatedOtp) return $("authErr").textContent = "Invalid OTP. Please enter the correct 6-digit OTP.";
+  const match = dps.find(d => cleanPhone10(d.phone) === phone);
+  if(!match) return $("authErr").textContent = "Account not found. Contact Admin.";
   currentBoy = match;
   write("logged_boy", match);
   openApp();
@@ -333,11 +366,6 @@ function renderDashboard(){
 
       ${!isDone && !isRet ? `
         <div class="pay-box">
-	<div style="text-align:center;margin:8px 0;padding:8px;background:#fff;border:1px solid #cbd5e1;border-radius:10px">
- 	 <div style="font-size:12px;font-weight:700;color:#0f766e;margin-bottom:4px">Scan & Pay to ANSH ONLINE STORE</div>
- 	 <img src="upi-qr.jpg" alt="UPI QR Code" style="width:160px;height:160px;object-fit:contain;border-radius:8px">
-  	<div style="font-size:11px;color:#475569;margin-top:4px">Amount to Pay: <b>${money(o.t)}</b></div>
-	</div>
           <div style="font-size:12px;font-weight:700;color:#166534;margin-bottom:6px">💳 Collect Payment & Complete Delivery</div>
           <div class="row">
             <select data-pay-mode="${esc(o.id)}" style="flex:1;min-width:160px;padding:8px;border-radius:8px;border:1px solid #86efac;font-weight:700">
@@ -471,8 +499,12 @@ function renderDashboard(){
   });
 }
 
+window.addEventListener("error", function(ev){
+  const errEl = document.getElementById("authErr");
+  if(errEl) errEl.textContent = "App Error: " + (ev.message || "Unknown error");
+});
 if(currentBoy && currentBoy.phone) openApp();
-pullCloud();
+setTimeout(pullCloud, 50);
 
 $("dpBackupBtn").addEventListener("click", ()=>{
   const dt = $("dpBackupDate").value;
