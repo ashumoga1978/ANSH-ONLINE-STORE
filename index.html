@@ -589,24 +589,25 @@ function checkout(){
   statusBox(true, "Order Placed Successfully!", `Your Order #${orderId} (${money(newOrder.t)}) has been placed. You can track it live in My Orders.`);
   isPlacingOrder = false;
 
-  // 3. Sync order & stock to Firebase in background (parallel, non-blocking)
-  setSyncStatus(true, "Syncing Order...");
-  Promise.all([
-    fetch(CLOUD_URL + "/orders/" + orderId + ".json", {
-      method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(newOrder)
-    }),
-    fetch(CLOUD_URL + "/products.json", {
-      method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(ps)
-    })
-  ]).then(([r1]) => {
+  // 3. Sync order FIRST (tiny JSON -> arrives in Admin App instantly!), then update stock separately
+  setSyncStatus(true, "Sending Order...");
+  const saveOrderToCloud = () => fetch(CLOUD_URL + "/orders/" + orderId + ".json", {
+    method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(newOrder)
+  });
+  saveOrderToCloud().then(r1 => {
     if(r1 && r1.ok){
-      setSyncStatus(true, "Live Connected ✓");
+      setSyncStatus(true, "Order Synced Live ✓");
+      // Update product stock separately so large product images never block the order
+      fetch(CLOUD_URL + "/products.json", {
+        method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(ps)
+      }).catch(() => {});
     } else {
-      setSyncStatus(false, "Sync Issue");
-      showToast("Order sync warning: check internet.");
+      setTimeout(() => saveOrderToCloud().catch(() => {}), 1500);
+      setSyncStatus(false, "Retrying Order Sync...");
     }
   }).catch(() => {
     setSyncStatus(false, "Offline — Retrying...");
+    setTimeout(() => saveOrderToCloud().catch(() => {}), 1500);
   });
 }
 

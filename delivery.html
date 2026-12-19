@@ -181,7 +181,7 @@ function playAlertBeep(){
 let recentDpSaves = {};
 let isDpEditing = false;
 
-let dps=[], os=[], currentBoy=read("logged_boy", null), generatedOtp="", activeFilter="active";
+let dps=read("dp_cache",[]), os=read("dp_orders_cache",[]), currentBoy=read("logged_boy", null), generatedOtp="", activeFilter="active";
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2400);}
 function setSync(ok,msg){$("syncDot").classList.toggle("offline",!ok);$("syncText").textContent=msg;}
@@ -207,7 +207,7 @@ async function pullCloud(){
       if(typeof setD.upiId==="string"){ storeUpiId = setD.upiId; write("store_upi_id", storeUpiId); }
       if(typeof setD.upiQrData==="string"){ storeUpiQrData = setD.upiQrData; write("store_upi_qr_data", storeUpiQrData); }
     }
-    dps = dpD && typeof dpD==="object" ? Object.values(dpD) : [];
+    dps = dpD && typeof dpD==="object" ? Object.values(dpD).filter(Boolean) : []; write("dp_cache", dps);
     const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
     const nowT = Date.now();
     os = freshOs.map(fo => {
@@ -240,6 +240,16 @@ function cleanPhone10(p){
   return digits.length >= 10 ? digits.slice(-10) : digits;
 }
 
+function showOtpForMatch(match, phone){
+  generatedOtp = String(Math.floor(100000 + Math.random()*900000));
+  $("otpNotice").textContent = `OTP for ${match.name} (${phone}): ${generatedOtp}`;
+  $("otpNotice").classList.remove("hidden");
+  $("otpStep").classList.remove("hidden");
+  $("dpOtpInput").value = "";
+  $("dpOtpInput").focus();
+  toast("📩 OTP sent!");
+}
+
 $("sendOtpBtn").addEventListener("click", async ()=>{
   const errEl = $("authErr");
   const btn = $("sendOtpBtn");
@@ -249,35 +259,36 @@ $("sendOtpBtn").addEventListener("click", async ()=>{
     errEl.textContent = "Please enter a valid 10-digit mobile number.";
     return;
   }
+  // 1. Check cached delivery partners list first -> INSTANT OTP!
+  const cachedMatch = (dps || []).find(d => d && cleanPhone10(d.phone) === phone);
+  if(cachedMatch){
+    showOtpForMatch(cachedMatch, phone);
+    pullCloud(); // refresh quietly in background
+    return;
+  }
+  // 2. If not in cache, fetch live from Firebase
   btn.disabled = true;
-  btn.textContent = "Checking registered number...";
+  btn.textContent = "Checking...";
   try{
     const res = await fetch(CLOUD_URL + "/delivery_persons.json?t=" + Date.now());
-    if(!res.ok){
-      throw new Error("Server error (" + res.status + "). Check Firebase rules.");
-    }
+    if(!res.ok) throw new Error("Server error (" + res.status + ").");
     const dpD = await res.json();
     dps = dpD && typeof dpD === "object" ? Object.values(dpD).filter(Boolean) : [];
+    write("dp_cache", dps);
     setSync(true, "Live Connected ✓");
     if(!dps.length){
-      errEl.textContent = "No delivery partners are registered in Admin Panel yet. Please add your number in Admin App → Delivery & Boys first.";
+      errEl.textContent = "No delivery partners registered in Admin Panel yet.";
       return;
     }
-    const match = dps.find(d => cleanPhone10(d.phone) === phone);
+    const match = dps.find(d => d && cleanPhone10(d.phone) === phone);
     if(!match){
-      errEl.textContent = "Mobile number " + phone + " is not registered by Admin. Please check the number in Admin App → Delivery & Boys.";
+      errEl.textContent = "Mobile number " + phone + " is not registered by Admin.";
       return;
     }
-    generatedOtp = String(Math.floor(100000 + Math.random()*900000));
-    $("otpNotice").textContent = `OTP for ${match.name} (${phone}): ${generatedOtp}`;
-    $("otpNotice").classList.remove("hidden");
-    $("otpStep").classList.remove("hidden");
-    $("dpOtpInput").value = "";
-    $("dpOtpInput").focus();
-    toast("📩 OTP sent!");
+    showOtpForMatch(match, phone);
   }catch(e){
     setSync(false, "Connection Error");
-    errEl.textContent = "Could not connect to server: " + e.message + ". Please check your internet connection.";
+    errEl.textContent = "Could not connect: " + e.message;
   }finally{
     btn.disabled = false;
     btn.textContent = "📩 Verify Number & Send OTP";
