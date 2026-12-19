@@ -102,6 +102,19 @@ th,td{text-align:left;padding:7px;border-bottom:1px solid #e2e8f0;font-size:12px
       <div class="stat-box" data-filter="all"><div class="muted">All Assigned</div><div id="stAll" class="stat-num">0</div></div>
     </div>
 
+    <div class="card" style="background:#f0fdfa;border-color:#99f6e4;padding:11px 14px">
+      <div style="font-size:12px;font-weight:700;color:#0f766e;margin-bottom:6px">📲 Store UPI ID for QR Code (Auto Exact Amount)</div>
+      <div class="row">
+        <input id="storeUpiInput" placeholder="e.g. 98xxxxxxxx@ybl or name@okicici (optional)" style="flex:1;min-width:180px;padding:7px 10px;border:1px solid #5eead4;border-radius:8px;font-size:13px">
+        <button id="saveUpiBtn" type="button" style="padding:7px 12px;font-size:12px">💾 Save UPI ID</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <label class="secondary" style="padding:6px 11px;font-size:12px;border-radius:8px;cursor:pointer;display:inline-block">🖼️ Upload UPI QR Pic (.jpg / .png) <input id="upiQrFile" type="file" accept="image/*" style="display:none"></label>
+        <span id="upiQrStatus" class="muted" style="font-size:11px">Using <b>upi-qr.jpg</b> by default.</span>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:4px">Upload your PhonePe / GPay QR photo once — it will be sent straight to the Customer App when you click <b>Send QR Pic to Customer App</b>.</div>
+    </div>
+
     <div class="card" style="background:#fffbeb;border-color:#fcd34d;padding:11px 14px">
       <div style="font-size:12px;color:#92400e">
         <b>Cash to Deposit in Company:</b> <b id="cashToDeposit" style="font-size:15px">₹0</b>
@@ -283,6 +296,67 @@ $("loginBtn").addEventListener("click", ()=>{
   openApp();
 });
 
+
+let storeUpiId = read("store_upi_id", "");
+let storeUpiQrData = read("store_upi_qr_data", "");
+
+function updateUpiQrBox(orderId, amount){
+  const img = $("ordersWrap").querySelector(`[data-upi-img="${orderId}"]`);
+  const txt = $("ordersWrap").querySelector(`[data-upi-text="${orderId}"]`);
+  const link = $("ordersWrap").querySelector(`[data-upi-link="${orderId}"]`);
+  const ordObj = os.find(x=>String(x.id)===String(orderId));
+  const custPhone = cleanPhone10(ordObj ? ordObj.phone : "");
+  const amt = Number(amount || 0).toFixed(2);
+  if(storeUpiId){
+    const upiUri = `upi://pay?pa=${encodeURIComponent(storeUpiId)}&pn=${encodeURIComponent("ANSH ONLINE STORE")}&am=${amt}&cu=INR`;
+    if(img){
+      img.style.display = "inline-block";
+      img.src = "https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=" + encodeURIComponent(upiUri);
+    }
+    if(txt) txt.innerHTML = `UPI ID: <b>${esc(storeUpiId)}</b>`;
+    if(link){ link.href = upiUri; link.classList.remove("hidden"); }
+  } else {
+    if(img){
+      img.style.display = "inline-block";
+      img.src = storeUpiQrData || "upi-qr.jpg";
+    }
+    if(txt) txt.innerHTML = storeUpiQrData ? `Custom QR pic ready to send.` : `Using <b>upi-qr.jpg</b> (or upload QR pic above).`;
+    if(link) link.classList.add("hidden");
+  }
+}
+
+if($("storeUpiInput")) $("storeUpiInput").value = storeUpiId;
+if($("saveUpiBtn")){
+  $("saveUpiBtn").addEventListener("click", async ()=>{
+    storeUpiId = String($("storeUpiInput").value || "").trim();
+    write("store_upi_id", storeUpiId);
+    try{
+      await fetch(CLOUD_URL+"/settings/upiId.json", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(storeUpiId)});
+    }catch(e){}
+    toast(storeUpiId ? `✓ UPI ID saved & synced to Customer App: ${storeUpiId}` : "UPI ID cleared (using upi-qr.png).");
+    renderDashboard();
+  });
+}
+if($("upiQrStatus") && storeUpiQrData) $("upiQrStatus").innerHTML = "✓ Custom QR image saved & ready.";
+if($("upiQrFile")){
+  $("upiQrFile").addEventListener("change", (ev)=>{
+    const file = ev.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = async ()=>{
+      storeUpiQrData = reader.result;
+      write("store_upi_qr_data", storeUpiQrData);
+      if($("upiQrStatus")) $("upiQrStatus").innerHTML = "✓ Custom QR image saved & ready.";
+      try{
+        await fetch(CLOUD_URL+"/settings/upiQrData.json", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(storeUpiQrData)});
+      }catch(e){}
+      toast("✓ UPI QR Pic saved! Now click Send QR Pic to Customer App.");
+      renderDashboard();
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 function openApp(){
   $("authScreen").classList.add("hidden");
   $("appScreen").classList.remove("hidden");
@@ -378,6 +452,16 @@ function renderDashboard(){
             </select>
             <button type="button" data-deliver="${esc(o.id)}" ${isPaid?"":"style='opacity:0.75'"}>✅ Payment Clear & Delivered</button>
           </div>
+          <div data-upi-box="${esc(o.id)}" class="${paySt==="Paid (UPI)"?"":"hidden"}" style="text-align:center;margin:10px 0 6px;padding:10px;background:#fff;border:1px solid #86efac;border-radius:10px">
+            <div style="font-size:12px;font-weight:700;color:#0f766e;margin-bottom:6px">Scan & Pay Exact Amount: ${money(o.t)}</div>
+            <img data-upi-img="${esc(o.id)}" src="upi-qr.jpg" alt="UPI QR Code" style="width:165px;height:165px;object-fit:contain;border-radius:8px;border:1px solid #e2e8f0;background:#fff" onerror="this.style.display='none'">
+            <div data-upi-text="${esc(o.id)}" style="font-size:11px;color:#475569;margin-top:5px"></div>
+            <a data-upi-link="${esc(o.id)}" href="#" class="hidden" style="display:inline-block;margin-top:7px;padding:7px 14px;background:#0f766e;color:#fff;border-radius:8px;text-decoration:none;font-size:12px;font-weight:700">📱 Open UPI App & Pay ${money(o.t)}</a>
+            <div style="margin-top:8px">
+              <button type="button" data-send-upi="${esc(o.id)}" style="background:#2563eb;padding:8px 13px;font-size:12px;border-radius:8px">📲 Send QR Pic to Customer App</button>
+            </div>
+            ${o.upiCustomerConfirmed ? `<div style="margin-top:6px;padding:6px;background:#dcfce7;color:#166534;border-radius:8px;font-size:11px;font-weight:700">🔔 Customer clicked "I Have Paid"! Please verify bank receipt & click Delivered.</div>` : (o.upiRequest ? `<div style="margin-top:6px;font-size:11px;color:#2563eb;font-weight:700">✓ QR Pic Sent to Customer App (My Orders)</div>` : "")}
+          </div>
           <div class="muted" style="font-size:11px;margin-top:5px">Select a Paid option to complete delivery, or choose <b>Customer Refused / Unpaid</b> to highlight the Return option below.</div>
         </div>
 
@@ -403,6 +487,11 @@ function renderDashboard(){
     </div>`;
   }).join("") || `<div class="card" style="text-align:center;color:#64748b">No orders in this section right now.</div>`;
 
+  // Populate UPI QR box for any order currently set to Paid (UPI)
+  list.forEach(o=>{
+    if(o.paymentStatus === "Paid (UPI)") updateUpiQrBox(o.id, o.t);
+  });
+
   // Highlight Return Box ONLY when "Unpaid / Refused" is selected
   $("ordersWrap").querySelectorAll("[data-pay-mode]").forEach(sel=>{
     sel.addEventListener("focus", ()=>{ isDpEditing = true; });
@@ -410,6 +499,17 @@ function renderDashboard(){
     sel.addEventListener("change", ()=>{
       const id = sel.dataset.payMode;
       const val = sel.value;
+      // Show / hide UPI QR Code box dynamically
+      const upiBox = $("ordersWrap").querySelector(`[data-upi-box="${id}"]`);
+      if(upiBox){
+        if(val === "Paid (UPI)"){
+          const ordObj = os.find(x=>String(x.id)===String(id));
+          updateUpiQrBox(id, ordObj ? ordObj.t : 0);
+          upiBox.classList.remove("hidden");
+        } else {
+          upiBox.classList.add("hidden");
+        }
+      }
       const retBox = $("ordersWrap").querySelector(`[data-ret-box="${id}"]`);
       const allowReturn = (val === "Unpaid / Refused");
       if(retBox){
@@ -426,6 +526,39 @@ function renderDashboard(){
     el.addEventListener("blur", ()=>{ setTimeout(()=>{ isDpEditing = false; }, 1200); });
   });
 
+  // Bind "Send UPI QR to Customer's Mobile"
+  $("ordersWrap").querySelectorAll("[data-send-upi]").forEach(btn=>{
+    btn.addEventListener("click", async ()=>{
+      const id = btn.dataset.sendUpi;
+      const ord = os.find(x=>String(x.id)===String(id));
+      if(!ord) return;
+      const updated = {
+        ...ord,
+        paymentStatus: "Awaiting UPI Payment",
+        upiRequest: true,
+        upiRequestAt: new Date().toLocaleString("en-IN"),
+        upiRequestAtMs: Date.now(),
+        upiId: storeUpiId || "",
+        upiQrData: storeUpiQrData || "",
+        upiAmount: Number(ord.t || 0),
+        upiCustomerConfirmed: false
+      };
+      btn.disabled = true; btn.textContent = "Sending...";
+      try{
+        const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
+        if(!res.ok) throw new Error("HTTP "+res.status);
+        recentDpSaves[id] = Date.now();
+        const idx = os.findIndex(x=>String(x.id)===String(id));
+        if(idx !== -1) os[idx] = updated;
+        showModal(true, "QR Sent to Customer!", `Payment QR for ${money(ord.t)} has been sent to ${ord.n}'s mobile app. Once they pay, you will get an alert.`);
+        renderDashboard();
+      }catch(e){
+        showModal(false, "Send Failed", e.message);
+        btn.disabled = false; btn.textContent = "📲 Send QR Code to Customer's Mobile";
+      }
+    });
+  });
+
   // Bind Deliver (Payment clear required!)
   $("ordersWrap").querySelectorAll("[data-deliver]").forEach(btn=>{
     btn.addEventListener("click", async ()=>{
@@ -440,6 +573,8 @@ function renderDashboard(){
       const updated = {
         ...ord,
         paymentStatus: paySt,
+        upiRequest: false,
+        upiCustomerConfirmed: false,
         deliveryStatus: "Delivered",
         status: "Delivered",
         deliveredAt: new Date().toLocaleString("en-IN"),

@@ -1,0 +1,1142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="theme-color" content="#1e1b4b">
+<title>ANSH ONLINE STORE — Admin Panel</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:linear-gradient(135deg,#f5f3ff 0%,#eef7ff 50%,#fdf2f8 100%);color:#1e293b}
+.top{background:linear-gradient(115deg,#1e1b4b,#4c1d95 55%,#9d174d);color:#fff;padding:14px 16px;position:sticky;top:0;z-index:40;box-shadow:0 6px 20px #1e1b4b30}
+.top-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+.brand{font-size:19px;font-weight:800}
+.top small{display:block;color:#e9d5ff;font-size:11px;margin-top:2px}
+.sync-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:11px;font-weight:700;background:#ffffff22;margin-top:5px}
+.sync-dot{width:8px;height:8px;border-radius:50%;background:#10b981}
+.sync-dot.offline{background:#f59e0b}
+.wrap{max-width:1050px;margin:0 auto;padding:14px}
+.hidden{display:none!important}
+button{border:0;border-radius:10px;padding:10px 14px;background:linear-gradient(110deg,#4f46e5,#7c3aed);color:#fff;font-weight:700;cursor:pointer}
+button.danger{background:linear-gradient(110deg,#dc2626,#be123c)}
+button.secondary{background:#e0e7ff;color:#3730a3}
+button.green{background:linear-gradient(110deg,#059669,#10b981)}
+button.pdf{background:linear-gradient(110deg,#dc2626,#ea580c)}
+.card{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 6px 18px #1e293b0a}
+.login{max-width:420px;margin:30px auto}
+.field{margin:10px 0;font-size:13px;font-weight:600;color:#334155}
+.field input,.field select,.field textarea{display:block;width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:9px;margin-top:4px;font-size:14px}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px}
+.tab{background:#fff;color:#334155;border:1px solid #cbd5e1}
+.tab.active{background:linear-gradient(110deg,#4f46e5,#7c3aed);color:#fff;border-color:transparent}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:10px 0}
+.stat-box{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:12px;transition:transform .15s,border-color .15s,box-shadow .15s}
+.stat-box.clickable{cursor:pointer}
+.stat-box.clickable:hover{border-color:#8b5cf6;transform:translateY(-2px);box-shadow:0 8px 18px #4f46e51a}
+.stat-box.active-stat{border-color:#6d28d9;background:#f5f3ff;box-shadow:0 0 0 2px #8b5cf630}
+.filter-pills{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 12px}
+.fpill{background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:99px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.fpill.active{background:linear-gradient(110deg,#4f46e5,#7c3aed);color:#fff;border-color:transparent}
+.stat-num{font-size:22px;font-weight:800;color:#312e81}
+.muted{color:#64748b;font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+/* STILL BACKGROUND + SLIDING INNER CONTENT + FLASH HIGHLIGHT */
+.promo-viewport{overflow:hidden;border-radius:16px;margin:10px 0;box-shadow:0 8px 20px #312e8126;position:relative;background:linear-gradient(120deg,#312e81,#7c3aed 55%,#be185d);color:#fff}
+.promo-viewport::after{content:"";position:absolute;top:0;left:-100%;width:60%;height:100%;background:linear-gradient(120deg,transparent,rgba(255,255,255,0.45),transparent);transform:skewX(-20deg);pointer-events:none}
+.promo-viewport.flash-active::after{animation:promoFlash 0.9s ease-out forwards}
+@keyframes promoFlash{0%{left:-80%}100%{left:140%}}
+.promo-slide{padding:13px 15px;display:flex;align-items:center;gap:12px;transform:translateX(0);transition:transform 0.5s cubic-bezier(0.22,1,0.36,1),opacity 0.5s ease;opacity:1;position:relative;z-index:1}
+.promo-slide.slide-out-left{transform:translateX(-105%);opacity:0}
+.promo-slide.slide-in-right{transform:translateX(105%);opacity:0;transition:none}
+.promo-media{width:56px;height:56px;border-radius:12px;background:#ffffff22;display:grid;place-items:center;font-size:30px;flex-shrink:0;overflow:hidden}
+.promo-media img{width:100%;height:100%;object-fit:contain;background:#fff}
+.promo-tag{display:inline-block;background:#fef08a;color:#713f12;font-size:10px;font-weight:800;padding:2px 8px;border-radius:99px;text-transform:uppercase}
+/* OFFERS */
+.offer-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #fcd34d;background:#fffbeb;border-radius:12px;padding:11px 13px;margin:8px 0}
+/* REPORT CARDS */
+.report-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.report-card{border:1px solid #e2e8f0;background:#f8fafc;border-radius:14px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.report-card h4{margin:0;color:#1e293b;font-size:15px}
+.report-card p{margin:3px 0 0;font-size:12px;color:#64748b}
+.pill{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%) translateY(20px);background:#0f172a;color:#fff;padding:11px 18px;border-radius:99px;font-size:13px;font-weight:700;opacity:0;pointer-events:none;transition:.25s;z-index:9999}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+@media print{
+  body *{visibility:hidden!important}
+  #printReportArea,#printReportArea *{visibility:visible!important}
+  #printReportArea{position:absolute;left:0;top:0;width:100%;padding:20px;background:#fff}
+}
+
+.stock-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:9px;margin:10px 0}
+.stock-card{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;text-align:center}
+.stock-card b{display:block;font-size:20px;color:#312e81}
+.stock-card span{font-size:11px;color:#64748b}
+.modal-bg{position:fixed;inset:0;background:#0f172a88;display:flex;align-items:center;justify-content:center;padding:14px;z-index:9999}
+.modal-box{background:#fff;border-radius:16px;padding:18px;width:min(540px,100%);max-height:92vh;overflow-y:auto;box-shadow:0 20px 60px #0004}
+.cat-pill-row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.cat-chip{display:inline-flex;align-items:center;gap:5px;background:#eef2ff;color:#3730a3;border:1px solid #c7d2fe;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:700}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-row">
+    <div>
+      <div class="brand" style="display:flex;align-items:center;gap:9px"><img src="logo.png" alt="Logo" style="width:32px;height:32px;border-radius:8px;object-fit:contain;background:#fff;padding:2px;box-shadow:0 2px 6px rgba(0,0,0,0.2)"><span>ANSH ONLINE STORE — Admin Panel</span></div>
+      <small>Live Cloud Sync · Mobile & PC Friendly</small>
+      <div class="sync-badge"><span id="syncDot" class="sync-dot offline"></span><span id="syncText">Connecting...</span></div>
+    </div>
+    <div id="topActions" class="row hidden">
+      <button id="refreshBtn" class="secondary" type="button">🔄 Refresh</button>
+      <button id="logoutBtn" class="danger" type="button">↪ Logout</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="loginScreen" class="card login">
+    <h2 style="margin-top:0;color:#312e81">🔐 Admin Login</h2>
+    <div class="field">Username<input id="adminUser" placeholder="admin"></div>
+    <div class="field">Password<input id="adminPass" type="password" placeholder="Enter password"></div>
+    <button id="loginBtn" type="button" style="width:100%">Login to Admin Panel</button>
+    <p id="loginErr" class="muted" style="color:#dc2626;margin-top:8px"></p>
+    <p class="muted">Default login: <b>admin</b> / <b>admin123</b> (You can change it inside Settings.)</p>
+  </section>
+
+  <section id="appScreen" class="hidden">
+    <div id="promoViewport" class="promo-viewport hidden">
+      <div id="promoSlide" class="promo-slide"></div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-box clickable active-stat" data-ord-filter="all" title="View all orders"><div class="muted">Total Orders</div><div id="stOrders" class="stat-num">0</div></div>
+      <div class="stat-box clickable" data-ord-filter="completed" title="View completed orders"><div class="muted">Completed Orders</div><div id="stCompleted" class="stat-num" style="color:#059669">0</div></div>
+      <div class="stat-box clickable" data-ord-filter="pending" title="View pending orders"><div class="muted">Pending Orders</div><div id="stPending" class="stat-num" style="color:#d97706">0</div></div>
+      <div class="stat-box clickable" data-ord-filter="cancelled" title="View cancelled orders"><div class="muted">Cancelled Orders</div><div id="stCancelled" class="stat-num" style="color:#dc2626">0</div></div>
+      <div class="stat-box clickable" data-ord-filter="returned" title="View returned orders"><div class="muted">Returned Orders</div><div id="stReturned" class="stat-num" style="color:#9333ea">0</div></div>
+      <div class="stat-box"><div class="muted">Total Sales</div><div id="stSales" class="stat-num">₹0</div></div>
+      <div class="stat-box"><div class="muted">Customers</div><div id="stCusts" class="stat-num">0</div></div>
+      <div class="stat-box"><div class="muted">Products</div><div id="stProds" class="stat-num">0</div></div>
+      <div class="stat-box"><div class="muted">Active Offers</div><div id="stOffers" class="stat-num">0</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="orders" type="button">📦 Live Orders</button>
+      <button class="tab" data-tab="products" type="button">🛍️ Products</button>
+      <button class="tab" data-tab="delivery" type="button">🚚 Delivery & Boys</button>
+      <button class="tab" data-tab="offers" type="button">🎁 Offers & Schemes</button>
+      <button class="tab" data-tab="reports" type="button">📊 Reports (Excel / PDF)</button>
+      <button class="tab" data-tab="settings" type="button">⚙️ Settings</button>
+    </div>
+
+    <!-- ORDERS TAB -->
+    <div id="tab-orders" class="card">
+      <h3 style="margin-top:0">Live Customer Orders</h3>
+      <div class="filter-pills">
+        <button class="fpill active" type="button" data-pill-filter="all">All Orders (<span id="cntAll">0</span>)</button>
+        <button class="fpill" type="button" data-pill-filter="completed">✅ Completed (<span id="cntComp">0</span>)</button>
+        <button class="fpill" type="button" data-pill-filter="pending">⏳ Pending (<span id="cntPend">0</span>)</button>
+        <button class="fpill" type="button" data-pill-filter="cancelled">❌ Cancelled (<span id="cntCanc">0</span>)</button>
+        <button class="fpill" type="button" data-pill-filter="returned">↩️ Returned (<span id="cntRet">0</span>)</button>
+      </div>
+      <div id="ordersList"></div>
+    </div>
+
+    <!-- PRODUCTS TAB -->
+    <div id="tab-products" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">🗂️ Categories (Add Custom Category)</h3>
+        <div class="row">
+          <input id="newCatName" placeholder="New Category Name (e.g. Kids Wear)" style="flex:2;min-width:160px;padding:9px 11px;border:1px solid #cbd5e1;border-radius:9px">
+          <input id="newCatIcon" placeholder="Emoji (e.g. 🧒)" style="width:110px;padding:9px 11px;border:1px solid #cbd5e1;border-radius:9px">
+          <button id="addCatBtn" type="button" class="secondary">➕ Add Category</button>
+        </div>
+        <div id="catChipsWrap" class="cat-pill-row" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">➕ Add New Product</h3>
+        <div class="row">
+          <div class="field" style="flex:2;min-width:160px">Product Name *<input id="pName" placeholder="e.g. Cotton Shirt"></div>
+          <div class="field" style="flex:1;min-width:150px">Category
+            <select id="pCat"></select>
+          </div>
+          <div class="field" style="flex:1;min-width:90px">Price (₹) *<input id="pPrice" type="number" min="0" placeholder="499"></div>
+          <div class="field" style="flex:1;min-width:90px">Stock *<input id="pStock" type="number" min="0" placeholder="10"></div>
+          <div class="field" style="flex:1;min-width:90px">Emoji Icon<input id="pEmoji" placeholder="📦"></div>
+        </div>
+        <div class="field">Product Specifications (Optional)<textarea id="pSpecs" rows="2" placeholder="e.g. Size: L/XL, Color: Navy Blue, Material: 100% Cotton, Warranty: 6 Months"></textarea></div>
+        <div class="row">
+          <div class="field" style="flex:1;min-width:180px">Upload Photo (Gallery / PC)<input id="pImage" type="file" accept="image/*"></div>
+          <div class="field" style="flex:1;min-width:180px">📷 Take Photo (Mobile Camera)<input id="pCamera" type="file" accept="image/*" capture="environment"></div>
+        </div>
+        <button id="addProdBtn" type="button" class="green">➕ Save Product</button>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">📊 Product Stock Summary</h3>
+        <div id="stockSummary" class="stock-grid"></div>
+        <div id="catStockBreakdown" class="muted" style="margin-top:8px;line-height:1.6"></div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h3 style="margin:0">Product Catalog</h3>
+          <input id="prodSearch" placeholder="🔍 Search catalog..." style="padding:7px 11px;border:1px solid #cbd5e1;border-radius:9px;min-width:180px">
+        </div>
+        <div id="productsList"></div>
+      </div>
+    </div>
+
+
+    <!-- DELIVERY & BOYS TAB -->
+    <div id="tab-delivery" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">🚚 Add Delivery Person</h3>
+        <p class="muted" style="margin-top:0">Register delivery staff with Aadhaar, photo, and signed declaration form (soft copy).</p>
+        <div class="row">
+          <div class="field" style="flex:1;min-width:180px">Delivery Person Name *<input id="dpName" placeholder="Full Name"></div>
+          <div class="field" style="flex:1;min-width:150px">Contact Number *<input id="dpPhone" maxlength="10" inputmode="numeric" placeholder="98XXXXXXXX"></div>
+          <div class="field" style="flex:1;min-width:160px">Aadhaar Card Number *<input id="dpAadhaar" maxlength="14" placeholder="1234 5678 9012"></div>
+        </div>
+        <div class="field">Full Address *<textarea id="dpAddress" rows="2" placeholder="House No., Street, Village/City, Pincode"></textarea></div>
+        <div class="row">
+          <div class="field" style="flex:1;min-width:180px">Upload Photo (Optional)<input id="dpPhoto" type="file" accept="image/*"></div>
+          <div class="field" style="flex:1;min-width:200px">Upload Signed Declaration Form (Soft Copy)<input id="dpDeclFile" type="file" accept="image/*,application/pdf"></div>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <button id="addDpBtn" type="button" class="green">➕ Save Delivery Person</button>
+          <button id="previewBlankDeclBtn" type="button" class="secondary">🖨️ Print Blank Declaration Form</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">Registered Delivery Persons</h3>
+        <div id="dpList"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">💰 Delivery Ledger & Settlement Summary</h3>
+        <p class="muted" style="margin-top:0">Track which product was delivered, when, delivery charges payable to the delivery person, and product payment collected from customers to be deposited in the company.</p>
+        <div class="stats" id="dpSummaryStats">
+          <div class="stat-box"><div class="muted">Delivered Assignments</div><div id="dlCount" class="stat-num">0</div></div>
+          <div class="stat-box"><div class="muted">Total Charges Payable</div><div id="dlCharges" class="stat-num" style="color:#d97706">₹0</div></div>
+          <div class="stat-box"><div class="muted">Customer Payment to Deposit</div><div id="dlCollect" class="stat-num" style="color:#059669">₹0</div></div>
+        </div>
+        <div class="row" style="margin:8px 0">
+          <select id="dlFilterBoy" style="padding:8px;border-radius:9px;border:1px solid #cbd5e1"><option value="all">All Delivery Persons</option></select>
+          <button id="dlCsvBtn" type="button" class="green" style="padding:8px 12px;font-size:12px">⬇ Export Ledger (Excel)</button>
+          <button id="dlPdfBtn" type="button" class="pdf" style="padding:8px 12px;font-size:12px">📄 Print Ledger (PDF)</button>
+        </div>
+        <div id="dlTableWrap" style="overflow-x:auto"></div>
+      </div>
+    </div>
+
+    <!-- OFFERS TAB -->
+    <div id="tab-offers" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">🎁 Create Offer / Scheme for Customers</h3>
+        <p class="muted" style="margin-top:0">Active offers automatically appear on the Customer App dashboard.</p>
+        <div class="row">
+          <div class="field" style="flex:2;min-width:180px">Offer Title *<input id="oTitle" placeholder="e.g. Flat 10% Off on Orders above ₹999"></div>
+          <div class="field" style="flex:1;min-width:120px">Promo Code (Optional)<input id="oCode" placeholder="e.g. ANSH10"></div>
+        </div>
+        <div class="field">Description<input id="oDesc" placeholder="e.g. Valid on all local & India orders this week"></div>
+        <button id="addOfferBtn" type="button" class="green">✅ Publish Offer</button>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Manage Active & Paused Offers</h3>
+        <div id="offersList"></div>
+      </div>
+    </div>
+
+    <!-- REPORTS TAB -->
+    <div id="tab-reports" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">📊 Reports Center — Download Excel & PDF</h3>
+        <p class="muted" style="margin-top:0">Export real-time data from your store in one click. Excel downloads as a formatted `.csv` (opens directly in Microsoft Excel). PDF opens the print-ready report view.</p>
+        <div id="reportGrid" class="report-grid"></div>
+      </div>
+    </div>
+
+    <!-- SETTINGS TAB -->
+    <div id="tab-settings" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">Delivery Fee</h3>
+        <div class="row">
+          <input id="feeInput" type="number" min="0" style="padding:10px;border:1px solid #cbd5e1;border-radius:9px;width:130px">
+          <button id="saveFeeBtn" type="button">Save Fee</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Admin Login Credentials</h3>
+        <div class="field">New Username<input id="newAdminUser" placeholder="New username"></div>
+        <div class="field">New Password<input id="newAdminPass" type="password" placeholder="New password"></div>
+        <button id="saveCredsBtn" type="button">Update Credentials</button>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">💾 Date-Wise Data Backup & Restore</h3>
+        <p class="muted" style="margin-top:0">Download a complete JSON backup of your store (Products, Categories, Orders, Customers, Delivery Persons, Offers & Fee). Leave the date blank for a full backup, or pick a date to back up orders from that date.</p>
+        <div class="row" style="margin:8px 0">
+          <input id="admBackupDate" type="date" style="padding:9px;border:1px solid #cbd5e1;border-radius:9px">
+          <button id="admBackupBtn" type="button" class="green">⬇ Download Backup (.json)</button>
+        </div>
+        <div class="field" style="margin-top:12px">Restore from Backup File (.json)
+          <input id="admRestoreFile" type="file" accept=".json,application/json">
+        </div>
+        <button id="admRestoreBtn" type="button" class="secondary">♻️ Restore Data from File</button>
+      </div>
+      <div class="card" style="border-color:#fecaca;background:#fef2f2">
+        <h3 style="margin-top:0;color:#991b1b">🗑️ Delete Completed Orders History</h3>
+        <p class="muted" style="color:#7f1d1d;margin-top:0">Permanently deletes all <b>Delivered (Completed)</b> orders from Firebase. Pending, Packed, Out for Delivery, Returned, and Cancelled orders stay safe. Always take a backup first.</p>
+        <button id="admClearCompBtn" type="button" class="danger">🗑️ Delete All Completed Orders History</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="printReportArea" class="hidden"></div>
+
+<div id="editProdModal" class="modal-bg hidden" role="dialog" aria-modal="true">
+  <div class="modal-box">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <h3 style="margin:0;color:#312e81">✏️ Update Product Details</h3>
+      <button id="closeEditProdBtn" type="button" class="secondary" style="padding:5px 10px">✕</button>
+    </div>
+    <input type="hidden" id="epId">
+    <div class="row">
+      <div class="field" style="flex:2;min-width:160px">Product Name *<input id="epName"></div>
+      <div class="field" style="flex:1;min-width:140px">Category<select id="epCat"></select></div>
+    </div>
+    <div class="row">
+      <div class="field" style="flex:1;min-width:90px">Price (₹) *<input id="epPrice" type="number" min="0"></div>
+      <div class="field" style="flex:1;min-width:90px">Stock *<input id="epStock" type="number" min="0"></div>
+      <div class="field" style="flex:1;min-width:90px">Emoji<input id="epEmoji"></div>
+    </div>
+    <div class="field">Specifications (Optional)<textarea id="epSpecs" rows="2"></textarea></div>
+    <div class="row">
+      <div class="field" style="flex:1;min-width:170px">Change Photo (Gallery/PC)<input id="epImage" type="file" accept="image/*"></div>
+      <div class="field" style="flex:1;min-width:170px">📷 Take New Photo (Camera)<input id="epCamera" type="file" accept="image/*" capture="environment"></div>
+    </div>
+    <div class="row" style="margin-top:10px;justify-content:flex-end">
+      <button id="cancelEditProdBtn" type="button" class="secondary">Cancel</button>
+      <button id="saveEditProdBtn" type="button" class="green">💾 Update Product</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+"use strict";
+const CLOUD_URL = "https://anshonlinestore-55be1-default-rtdb.asia-southeast1.firebasedatabase.app";
+const $=id=>document.getElementById(id);
+const read=(k,d)=>{try{const v=JSON.parse(localStorage.getItem("ansh_admin_"+k));return v===null?d:v}catch(e){return d}};
+const write=(k,v)=>{try{localStorage.setItem("ansh_admin_"+k,JSON.stringify(v))}catch(e){}};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
+
+/* UNIVERSAL DROPDOWN & FORM PROTECTION GUARD */
+function isAnyDropdownActive(rootId){
+  const el = document.activeElement;
+  if(!el) return false;
+  if(rootId){
+    const root = document.getElementById(rootId);
+    if(!root || !root.contains(el)) return false;
+  }
+  const tag = (el.tagName || "").toUpperCase();
+  return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+}
+
+
+
+let prevAdminOrderCount = null;
+let prevAdminOrderSigs = {};
+function playAlertBeep(){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = "triangle"; osc.frequency.setValueAtTime(740, ctx.currentTime);
+    gain.gain.setValueAtTime(0.18, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.4);
+  }catch(e){}
+}
+
+
+let recentOrderSaves = {}; // {orderId: timestampMs}
+let recentProductSaveAt = 0;
+let isEditingOrder = false;
+
+const DEFAULT_CATS = [
+  {name:"Fashion", icon:"👕"},
+  {name:"Electronics", icon:"🎧"},
+  {name:"Home & Kitchen", icon:"🍱"},
+  {name:"Beauty", icon:"🧴"},
+  {name:"Grocery", icon:"🛒"},
+  {name:"Mobile Accessories", icon:"📱"},
+  {name:"Footwear", icon:"👟"},
+  {name:"Kids & Toys", icon:"🧸"},
+  {name:"Stationery", icon:"📚"},
+  {name:"Other", icon:"📦"}
+];
+let cats = read("cats", DEFAULT_CATS);
+let ps=[], os=[], customers=[], offers=[], dps=[], fee=40, loggedIn=false, promoIndex=0, hasShownPromo=false, activeOrderFilter='all';
+let creds = read("creds", {user:"admin", pass:"admin123"});
+
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2200);}
+function setSync(ok,msg){$("syncDot").classList.toggle("offline",!ok);$("syncText").textContent=msg;}
+
+/* SMOOTH RIGHT-TO-LEFT SLIDING PROMOTION CAROUSEL */
+function renderPromo(pick){
+  $("promoSlide").innerHTML = `
+    <div class="promo-media">${pick.image ? `<img src="${pick.image}" alt="${esc(pick.n)}">` : (pick.e||"🔥")}</div>
+    <div style="flex:1;min-width:0">
+      <span class="promo-tag">Live Promotion Preview</span>
+      <div style="font-size:15px;font-weight:800;margin-top:2px">${esc(pick.n)}</div>
+      <div style="font-size:12px;color:#f3e8ff">${esc(pick.c)} · ${money(pick.p)} · Stock: ${pick.s}</div>
+    </div>`;
+}
+function slideNextPromo(){
+  const vp=$("promoViewport"), sl=$("promoSlide");
+  const inStock=ps.filter(p=>p&&Number(p.s)>0);
+  if(!inStock.length){vp.classList.add("hidden");return;}
+  vp.classList.remove("hidden");
+  if(!hasShownPromo){hasShownPromo=true;promoIndex=Math.floor(Math.random()*inStock.length);renderPromo(inStock[promoIndex]);return;}
+  sl.classList.add("slide-out-left");
+  setTimeout(()=>{
+    promoIndex=(promoIndex+1)%inStock.length;
+    renderPromo(inStock[promoIndex]);
+    sl.classList.remove("slide-out-left");
+    sl.classList.add("slide-in-right");
+    void sl.offsetWidth;
+    sl.classList.remove("slide-in-right");
+    vp.classList.remove("flash-active");
+    void vp.offsetWidth;
+    vp.classList.add("flash-active");
+  },500);
+}
+setInterval(()=>{if(loggedIn)slideNextPromo();},4000);
+
+/* CLOUD SYNC */
+async function pullAll(){
+  try{
+    const [pR,oR,fR,offR,cR,dpR,catR] = await Promise.all([
+      fetch(CLOUD_URL+"/products.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/orders.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/fee.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/offers.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/customers.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/delivery_persons.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/categories.json?t="+Date.now())
+    ]);
+    if(!pR.ok){setSync(false,"Cloud Error ("+pR.status+")");return;}
+    const pD=await pR.json(), oD=await oR.json(), fD=await fR.json(), offD=await offR.json(), cD=await cR.json(), dpD=await dpR.json(), catD=await catR.json();
+    if(Array.isArray(catD) && catD.length) cats = catD;
+    else if(catD && typeof catD==="object") cats = Object.values(catD);
+    write("cats", cats);
+    if(Date.now() - recentProductSaveAt > 7000){
+      ps = Array.isArray(pD) ? pD : (pD && typeof pD==="object" ? Object.values(pD) : []);
+    }
+    const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
+    const nowT = Date.now();
+    os = freshOs.map(fo => {
+      const localSaveAt = recentOrderSaves[fo.id] || 0;
+      if(nowT - localSaveAt < 7000){
+        const localOrd = os.find(x => String(x.id)===String(fo.id));
+        if(localOrd) return localOrd;
+      }
+      return fo;
+    }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
+    if(typeof fD==="number") fee=fD;
+    offers = offD && typeof offD==="object" ? Object.values(offD) : [];
+    customers = cD && typeof cD==="object" ? Object.values(cD) : [];
+    dps = dpD && typeof dpD==="object" ? Object.values(dpD) : [];
+    if(loggedIn){
+      if(prevAdminOrderCount !== null && os.length > prevAdminOrderCount){
+        playAlertBeep();
+        toast("🔔 New Order Received!");
+      } else if(prevAdminOrderCount !== null){
+        os.forEach(o=>{
+          const sig = `${o.deliveryStatus||""}|${o.paymentStatus||""}`;
+          if(prevAdminOrderSigs[o.id] && prevAdminOrderSigs[o.id] !== sig){
+            playAlertBeep();
+            toast(`🔔 Order #${o.id}: ${o.deliveryStatus} (${o.paymentStatus||"Pending"})`);
+          }
+        });
+      }
+      prevAdminOrderCount = os.length;
+      os.forEach(o=>{ prevAdminOrderSigs[o.id] = `${o.deliveryStatus||""}|${o.paymentStatus||""}`; });
+      if(!isAnyDropdownActive()){
+        renderAll();
+      }
+    }
+    setSync(true,"Live Connected ✓");
+  }catch(e){setSync(false,"Reconnecting...");}
+}
+setInterval(pullAll,4000);
+
+$("loginBtn").addEventListener("click",()=>{
+  const u=$("adminUser").value.trim(), p=$("adminPass").value.trim();
+  if(u===creds.user && p===creds.pass){
+    loggedIn=true; $("loginScreen").classList.add("hidden"); $("appScreen").classList.remove("hidden"); $("topActions").classList.remove("hidden");
+    $("loginErr").textContent=""; pullAll().then(slideNextPromo);
+  } else $("loginErr").textContent="Invalid username or password.";
+});
+$("logoutBtn").addEventListener("click",()=>{loggedIn=false;$("appScreen").classList.add("hidden");$("topActions").classList.add("hidden");$("loginScreen").classList.remove("hidden");$("adminPass").value="";});
+$("refreshBtn").addEventListener("click",()=>{pullAll();toast("Refreshed!");});
+
+document.querySelectorAll(".tab").forEach(btn=>{
+  btn.addEventListener("click",()=>{
+    document.querySelectorAll(".tab").forEach(b=>b.classList.remove("active"));
+    btn.classList.add("active");
+    const tab=btn.dataset.tab;
+    ["orders","products","delivery","offers","reports","settings"].forEach(t=>$("tab-"+t).classList.toggle("hidden",t!==tab));
+  });
+});
+
+function setOrderFilter(filterKey){
+  activeOrderFilter = filterKey;
+  document.querySelectorAll("[data-ord-filter]").forEach(el=>el.classList.toggle("active-stat", el.dataset.ordFilter===filterKey));
+  document.querySelectorAll("[data-pill-filter]").forEach(el=>el.classList.toggle("active", el.dataset.pillFilter===filterKey));
+  // Switch to Live Orders tab if not already on it
+  document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active", b.dataset.tab==="orders"));
+  ["orders","products","delivery","offers","reports","settings"].forEach(t=>$("tab-"+t).classList.toggle("hidden", t!=="orders"));
+  renderOrders();
+}
+document.querySelectorAll("[data-ord-filter]").forEach(el=>el.addEventListener("click", ()=>setOrderFilter(el.dataset.ordFilter)));
+document.querySelectorAll("[data-pill-filter]").forEach(el=>el.addEventListener("click", ()=>setOrderFilter(el.dataset.pillFilter)));
+
+function renderAll(){
+  const compCount = os.filter(o=>o.deliveryStatus==="Delivered").length;
+  const cancCount = os.filter(o=>o.deliveryStatus==="Cancelled").length;
+  const retCount = os.filter(o=>o.deliveryStatus==="Returned to Company").length;
+  const pendCount = os.filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus)).length;
+  $("stOrders").textContent=os.length;
+  $("stCompleted").textContent=compCount;
+  $("stPending").textContent=pendCount;
+  $("stCancelled").textContent=cancCount;
+  $("stReturned").textContent=retCount;
+  $("cntAll").textContent=os.length;
+  $("cntComp").textContent=compCount;
+  $("cntPend").textContent=pendCount;
+  $("cntCanc").textContent=cancCount;
+  $("cntRet").textContent=retCount;
+  $("stSales").textContent=money(os.reduce((a,o)=>a+Number(o.t||0),0));
+  $("stCusts").textContent=customers.length;
+  $("stProds").textContent=ps.length;
+  $("stOffers").textContent=offers.filter(o=>o&&o.active!==false).length;
+  $("feeInput").value=fee;
+  renderOrders(); renderProducts(); renderDelivery(); renderOffers(); renderReports();
+}
+
+function renderOrders(){
+  if(isEditingOrder || isAnyDropdownActive('ordersList')) return; // Do not wipe out user's active dropdown selection during background sync
+  let filtered = os;
+  if(activeOrderFilter==="completed") filtered = os.filter(o=>o.deliveryStatus==="Delivered");
+  else if(activeOrderFilter==="pending") filtered = os.filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus));
+  else if(activeOrderFilter==="cancelled") filtered = os.filter(o=>o.deliveryStatus==="Cancelled");
+  else if(activeOrderFilter==="returned") filtered = os.filter(o=>o.deliveryStatus==="Returned to Company");
+
+  $("ordersList").innerHTML = filtered.map(o=>{
+    const curSt = o.deliveryStatus || "Order Placed";
+    const isFinal = ["Delivered","Returned to Company","Cancelled"].includes(curSt);
+    const isOFD = curSt === "Out for Delivery";
+    const paySt = o.paymentStatus || "Pending";
+    const isPaid = String(paySt).toLowerCase().startsWith("paid");
+    const payBg = isPaid ? "#dcfce7" : "#fef3c7";
+    const payCol = isPaid ? "#166534" : "#92400e";
+    const itemsRows = (o.items||[]).map(it=>`<tr><td>${esc(it.name||"Item")}</td><td>${it.q||1}</td><td>${money(it.price||0)}</td><td style="text-align:right">${money((it.price||0)*(it.q||1))}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No items listed</td></tr>`;
+    return `<div style="border:1px solid #cbd5e1;background:#f8fafc;border-radius:14px;padding:13px;margin:10px 0" data-ord-card="${esc(o.id)}">
+      <div class="row" style="justify-content:space-between">
+        <b>Order #${esc(o.id)} — ${esc(o.n)}</b>
+        <div class="row" style="gap:5px">
+          <span class="pill" style="background:${curSt==="Delivered"?"#dcfce7":curSt==="Returned to Company"?"#fee2e2":isOFD?"#dbeafe":"#ede9fe"};color:${curSt==="Delivered"?"#166534":curSt==="Returned to Company"?"#991b1b":isOFD?"#1d4ed8":"#5b21b6"}">${esc(curSt)}</span>
+          <span class="pill" style="background:${payBg};color:${payCol}">Payment: ${esc(paySt)}</span>
+          ${o.upiCustomerConfirmed ? `<span class="pill" style="background:#dbeafe;color:#1d4ed8">🔔 Customer Paid (UPI)</span>` : ""}
+          <span class="pill" style="background:${o.settlementStatus==="Settled"?"#dcfce7":"#e0e7ff"};color:${o.settlementStatus==="Settled"?"#166534":"#3730a3"}">Settlement: ${esc(o.settlementStatus||"Pending")}</span>
+        </div>
+      </div>
+      <div class="muted" style="margin:6px 0;line-height:1.55">
+        <b>Placed Date:</b> ${esc(o.createdAt||"—")}${o.deliveredAt ? ` · <b>Delivered Date:</b> ${esc(o.deliveredAt)}` : ""}<br>
+        <b>Customer:</b> ${esc(o.n||"—")} · <b>Mobile:</b> ${esc(o.phone||"—")}<br>
+        <b>Delivery Address:</b> ${esc(o.address||"—")}<br>
+        <b>Delivery Person:</b> ${esc(o.deliveryBoyName||"Not Assigned")} · <b>Boy Charge:</b> ${money(o.deliveryBoyCharge??o.deliveryFee??0)}${o.returnReason ? `<br><b style="color:#dc2626">Return Reason:</b> ${esc(o.returnReason)}` : ""}
+      </div>
+      <table style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:6px 0">
+        <thead><tr style="background:#f1f5f9"><th>Product</th><th>Qty</th><th>Rate</th><th style="text-align:right">Amount</th></tr></thead>
+        <tbody>${itemsRows}</tbody>
+      </table>
+      <div style="text-align:right;font-size:12px;margin:4px 0 8px">
+        Subtotal: ${money(o.subtotal??(o.t-(o.deliveryFee||0)))} · Customer Delivery Fee: ${money(o.deliveryFee||0)} · <b style="font-size:14px;color:#312e81">Grand Total: ${money(o.t)}</b>
+      </div>
+      ${!isFinal ? `
+      <div class="row" style="margin-top:8px;background:#fff;padding:9px;border-radius:10px;border:1px solid #e2e8f0">
+        <select data-ord-status="${esc(o.id)}" style="padding:7px;border-radius:8px;border:1px solid #94a3b8;font-weight:700" title="Order Status">
+          ${["Order Placed","Packed","Out for Delivery"].map(s=>`<option value="${s}" ${curSt===s?"selected":""}>${s}</option>`).join("")}
+        </select>
+        <div data-ofd-wrap="${esc(o.id)}" class="row" style="gap:6px;padding:4px 8px;border-radius:8px;border:${isOFD?"2px solid #2563eb":"1px dashed #cbd5e1"};background:${isOFD?"#eff6ff":"#f1f5f9"};opacity:${isOFD?"1":"0.5"}">
+          <select data-ord-boy="${esc(o.id)}" ${isOFD?"":"disabled"} style="padding:6px;border-radius:8px;border:1px solid #cbd5e1" title="Assign Delivery Person (Enabled only on Out for Delivery)">
+            <option value="">${isOFD?"Select Delivery Boy *":"Assign at Out for Delivery"}</option>
+            ${dps.map(d=>`<option value="${esc(d.id)}" ${String(o.deliveryBoyId||"")===String(d.id)?"selected":""}>${esc(d.name)} (${esc(d.phone)})</option>`).join("")}
+          </select>
+          <input data-ord-charge="${esc(o.id)}" ${isOFD?"":"disabled"} type="number" min="0" value="${esc(o.deliveryBoyCharge??o.deliveryFee??0)}" placeholder="Charge ₹" style="width:90px;padding:6px;border-radius:8px;border:1px solid #cbd5e1" title="Delivery charge payable to delivery person">
+        </div>
+        <button class="secondary" type="button" data-ord-save="${esc(o.id)}" style="padding:7px 12px;font-size:12px">💾 Save Status</button>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:4px">Payment collection is managed by the Delivery Partner in the Delivery App.</div>
+      ` : `<div class="muted" style="font-size:11px;margin-top:4px">Order is finalized (${esc(curSt)}). Payment Status: <b>${esc(paySt)}</b>.</div>`}
+    </div>`;
+  }).join("") || `<p class="muted">No orders in this section yet.</p>`;
+
+  // Dynamically highlight Delivery Boy assignment when Admin switches dropdown to "Out for Delivery"
+  $("ordersList").querySelectorAll("[data-ord-status]").forEach(sel=>{
+    sel.addEventListener("focus", ()=>{ isEditingOrder = true; });
+    sel.addEventListener("blur", ()=>{ setTimeout(()=>{ isEditingOrder = false; }, 1200); });
+    sel.addEventListener("change", ()=>{
+      const id = sel.dataset.ordStatus;
+      const isOFD = sel.value === "Out for Delivery";
+      const wrap = $("ordersList").querySelector(`[data-ofd-wrap="${id}"]`);
+      const boySel = $("ordersList").querySelector(`[data-ord-boy="${id}"]`);
+      const chgInp = $("ordersList").querySelector(`[data-ord-charge="${id}"]`);
+      if(wrap){
+        wrap.style.border = isOFD ? "2px solid #2563eb" : "1px dashed #cbd5e1";
+        wrap.style.background = isOFD ? "#eff6ff" : "#f1f5f9";
+        wrap.style.opacity = isOFD ? "1" : "0.5";
+      }
+      if(boySel){ boySel.disabled = !isOFD; if(isOFD && boySel.options[0]) boySel.options[0].textContent = "Select Delivery Boy *"; }
+      if(chgInp){ chgInp.disabled = !isOFD; }
+    });
+  });
+
+  $("ordersList").querySelectorAll("[data-ord-boy],[data-ord-charge]").forEach(el=>{
+    el.addEventListener("focus", ()=>{ isEditingOrder = true; });
+    el.addEventListener("blur", ()=>{ setTimeout(()=>{ isEditingOrder = false; }, 1200); });
+  });
+
+  $("ordersList").querySelectorAll("[data-ord-save]").forEach(btn=>{
+    btn.addEventListener("click", async ()=>{
+      isEditingOrder = false;
+      const id = btn.dataset.ordSave;
+      const st = $("ordersList").querySelector(`[data-ord-status="${id}"]`).value;
+      const boyId = $("ordersList").querySelector(`[data-ord-boy="${id}"]`).value;
+      const charge = Number($("ordersList").querySelector(`[data-ord-charge="${id}"]`).value) || 0;
+      if(st === "Out for Delivery" && !boyId){
+        alert("Please select a Delivery Person before setting status to Out for Delivery.");
+        return;
+      }
+      const ord = os.find(x=>String(x.id)===String(id));
+      if(!ord) return;
+      const boy = dps.find(d=>String(d.id)===String(boyId));
+      const updated = {
+        ...ord,
+        deliveryStatus: st,
+        status: st,
+        deliveryBoyId: st==="Out for Delivery" ? (boyId||"") : (ord.deliveryBoyId||""),
+        deliveryBoyName: st==="Out for Delivery" && boy ? boy.name : (ord.deliveryBoyName||""),
+        deliveryBoyPhone: st==="Out for Delivery" && boy ? boy.phone : (ord.deliveryBoyPhone||""),
+        deliveryBoyCharge: st==="Out for Delivery" ? charge : (ord.deliveryBoyCharge??ord.deliveryFee??0)
+      };
+      btn.disabled = true; btn.textContent = "Saving...";
+      try{
+        const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
+        if(!res.ok) throw new Error("HTTP "+res.status);
+        // Lock local copy so background sync doesn't revert it
+        recentOrderSaves[id] = Date.now();
+        const idx = os.findIndex(x=>String(x.id)===String(id));
+        if(idx !== -1) os[idx] = updated;
+        prevAdminOrderSigs[id] = `${updated.deliveryStatus||""}|${updated.paymentStatus||""}`;
+        toast(`✓ Order #${id} saved as "${st}"!`);
+        renderAll();
+      }catch(e){
+        alert("Failed to save order update ("+e.message+"). Please check internet connection.");
+        btn.disabled = false; btn.textContent = "💾 Save Status";
+      }
+    });
+  });
+}
+
+function syncCategoryDropdowns(){
+  const opts = cats.map(c=>`<option value="${esc(c.name)}">${esc(c.icon||"📦")} ${esc(c.name)}</option>`).join("");
+  if($("pCat") && document.activeElement !== $("pCat")){ const prev=$("pCat").value; $("pCat").innerHTML=opts; if(prev && [...$("pCat").options].some(o=>o.value===prev)) $("pCat").value=prev; }
+  if($("epCat") && document.activeElement !== $("epCat")){ const prev=$("epCat").value; $("epCat").innerHTML=opts; if(prev && [...$("epCat").options].some(o=>o.value===prev)) $("epCat").value=prev; }
+  if($("catChipsWrap")){
+    $("catChipsWrap").innerHTML = cats.map(c=>`<span class="cat-chip">${esc(c.icon||"📦")} ${esc(c.name)}</span>`).join("");
+  }
+}
+
+$("addCatBtn").addEventListener("click", async ()=>{
+  const name = $("newCatName").value.trim();
+  const icon = $("newCatIcon").value.trim() || "📦";
+  if(!name) return toast("Enter category name.");
+  if(cats.some(c=>String(c.name).toLowerCase()===name.toLowerCase())) return toast("Category already exists.");
+  cats.push({name, icon});
+  write("cats", cats);
+  syncCategoryDropdowns();
+  $("pCat").value = name;
+  $("newCatName").value = ""; $("newCatIcon").value = "";
+  try{
+    await fetch(CLOUD_URL+"/categories.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(cats)});
+    toast(`✓ Category "${name}" added!`);
+  }catch(e){ toast("Saved locally; cloud sync pending."); }
+});
+
+function getSoldQtyMap(){
+  const sold = {};
+  os.forEach(o=>{
+    if(["Cancelled","Returned to Company"].includes(o.deliveryStatus)) return;
+    (o.items||[]).forEach(it=>{
+      const id = String(it.id ?? it.name ?? "");
+      sold[id] = (sold[id]||0) + Number(it.q||0);
+    });
+  });
+  return sold;
+}
+
+function renderProducts(){
+  syncCategoryDropdowns();
+  const soldMap = getSoldQtyMap();
+  // Full Stock Summary
+  const totalUnits = ps.reduce((a,p)=>a+Number(p.s||0),0);
+  const totalValue = ps.reduce((a,p)=>a+(Number(p.p||0)*Number(p.s||0)),0);
+  const lowStock = ps.filter(p=>Number(p.s)>0 && Number(p.s)<=5).length;
+  const outStock = ps.filter(p=>Number(p.s)<=0).length;
+  const totalSold = Object.values(soldMap).reduce((a,v)=>a+v,0);
+  $("stockSummary").innerHTML = `
+    <div class="stock-card"><b>${ps.length}</b><span>Total Products</span></div>
+    <div class="stock-card"><b>${totalUnits}</b><span>Actual Stock Units</span></div>
+    <div class="stock-card"><b style="color:#4f46e5">${totalSold}</b><span>Total Sold Units</span></div>
+    <div class="stock-card"><b style="color:#059669">${money(totalValue)}</b><span>Stock Value</span></div>
+    <div class="stock-card"><b style="color:#d97706">${lowStock}</b><span>Low Stock (1–5)</span></div>
+    <div class="stock-card"><b style="color:#dc2626">${outStock}</b><span>Out of Stock (0)</span></div>
+  `;
+  const byCat = {};
+  ps.forEach(p=>{
+    const k=p.c||"Other";
+    if(!byCat[k]) byCat[k]={items:0, units:0};
+    byCat[k].items += 1;
+    byCat[k].units += Number(p.s||0);
+  });
+  $("catStockBreakdown").innerHTML = "<b>Category-wise Stock:</b> " + (Object.entries(byCat).map(([k,v])=>`${esc(k)}: <b>${v.items}</b> item${v.items>1?"s":""} (<b>${v.units}</b> units)`).join(" · ") || "No products yet.");
+
+  const q = ($("prodSearch")?.value || "").trim().toLowerCase();
+  const filtered = q ? ps.filter(p=>String(p.n||"").toLowerCase().includes(q)||String(p.c||"").toLowerCase().includes(q)||String(p.specs||"").toLowerCase().includes(q)) : ps;
+
+  $("productsList").innerHTML = filtered.map(p=>{
+    const stockNum = Number(p.s||0);
+    const priceNum = Number(p.p||0);
+    const soldCnt = (soldMap[String(p.id)] || 0) + (soldMap[String(p.n)] && !soldMap[String(p.id)] ? soldMap[String(p.n)] : 0);
+    return `
+    <div class="row" style="justify-content:space-between;border:1px solid #e2e8f0;background:#f8fafc;border-radius:12px;padding:10px;margin:8px 0">
+      <div class="row" style="flex:1;min-width:210px">
+        ${p.image ? `<img src="${p.image}" alt="${esc(p.n)}" style="width:52px;height:52px;border-radius:10px;object-fit:contain;background:#fff;border:1px solid #cbd5e1">` : `<div style="width:52px;height:52px;border-radius:10px;background:#e0e7ff;display:grid;place-items:center;font-size:24px">${p.e||"📦"}</div>`}
+        <div>
+          <b>${esc(p.n)}</b> <span class="pill">${esc(p.c)}</span>
+          <div class="muted">
+            Price: <b>${money(priceNum)}</b> ·
+            Actual Stock: <b style="color:${stockNum<=0?"#dc2626":stockNum<=5?"#d97706":"#059669"}">${stockNum}</b> ·
+            Sold: <b style="color:#4f46e5">${soldCnt}</b> ·
+            Value: <b>${money(priceNum*stockNum)}</b>
+          </div>
+          ${p.specs ? `<div class="muted" style="font-size:11px;margin-top:2px">Specs: ${esc(p.specs)}</div>` : ""}
+        </div>
+      </div>
+      <div class="row">
+        <button class="secondary" type="button" data-edit-prod="${p.id}" style="padding:6px 10px;font-size:12px">✏️ Edit / Update</button>
+        <button class="danger" type="button" data-del-prod="${p.id}" style="padding:6px 10px;font-size:12px">Delete</button>
+      </div>
+    </div>`;
+  }).join("") || `<p class="muted">No products found.</p>`;
+
+  $("productsList").querySelectorAll("[data-edit-prod]").forEach(btn=>btn.addEventListener("click",()=>{
+    const id=Number(btn.dataset.editProd);
+    const p=ps.find(x=>Number(x.id)===id); if(!p)return;
+    syncCategoryDropdowns();
+    $("epId").value=p.id;
+    $("epName").value=p.n||"";
+    $("epCat").value=p.c||"Other";
+    $("epPrice").value=p.p||0;
+    $("epStock").value=p.s??0;
+    $("epEmoji").value=p.e||"📦";
+    $("epSpecs").value=p.specs||"";
+    $("epImage").value=""; $("epCamera").value="";
+    $("editProdModal").classList.remove("hidden");
+  }));
+
+  $("productsList").querySelectorAll("[data-del-prod]").forEach(btn=>btn.addEventListener("click",async()=>{
+    const id=Number(btn.dataset.delProd);
+    ps=ps.filter(p=>Number(p.id)!==id);
+    recentProductSaveAt = Date.now();
+    await fetch(CLOUD_URL+"/products.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ps)});
+    toast("Product deleted"); renderAll();
+  }));
+}
+
+if($("prodSearch")) $("prodSearch").addEventListener("input", renderProducts);
+
+const fileToDataUrl = f => f ? new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(f);}) : Promise.resolve("");
+
+$("addProdBtn").addEventListener("click",async()=>{
+  const n=$("pName").value.trim(), c=$("pCat").value, p=Number($("pPrice").value), s=Number($("pStock").value), e=$("pEmoji").value.trim()||"📦", specs=$("pSpecs").value.trim();
+  if(!n||isNaN(p)||p<=0) return toast("Enter valid product name and price.");
+  const camFile = $("pCamera").files[0];
+  const galFile = $("pImage").files[0];
+  const image = await fileToDataUrl(camFile || galFile);
+  ps.unshift({id:Date.now(),n,c,p,s:isNaN(s)?10:s,e,specs,image});
+  recentProductSaveAt = Date.now();
+  await fetch(CLOUD_URL+"/products.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ps)});
+  $("pName").value="";$("pPrice").value="";$("pStock").value="";$("pEmoji").value="";$("pSpecs").value="";$("pImage").value="";$("pCamera").value="";
+  toast("✓ Product added & live!"); renderAll(); slideNextPromo();
+});
+
+$("closeEditProdBtn").addEventListener("click",()=>$("editProdModal").classList.add("hidden"));
+$("cancelEditProdBtn").addEventListener("click",()=>$("editProdModal").classList.add("hidden"));
+$("saveEditProdBtn").addEventListener("click",async()=>{
+  const id=Number($("epId").value);
+  const idx=ps.findIndex(x=>Number(x.id)===id); if(idx===-1)return;
+  const n=$("epName").value.trim(), c=$("epCat").value, p=Number($("epPrice").value), s=Number($("epStock").value), e=$("epEmoji").value.trim()||"📦", specs=$("epSpecs").value.trim();
+  if(!n||isNaN(p)||p<=0) return toast("Enter valid product name and price.");
+  const camFile=$("epCamera").files[0], galFile=$("epImage").files[0];
+  let image=ps[idx].image||"";
+  if(camFile||galFile) image=await fileToDataUrl(camFile||galFile);
+  ps[idx]={...ps[idx],n,c,p,s:isNaN(s)?0:s,e,specs,image};
+  recentProductSaveAt = Date.now();
+  await fetch(CLOUD_URL+"/products.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ps)});
+  $("editProdModal").classList.add("hidden");
+  toast("✓ Product updated & live!"); renderAll();
+});
+
+function renderOffers(){
+  $("offersList").innerHTML = offers.map(o=>`<div class="offer-row"><div style="flex:1;min-width:180px"><b>🎁 ${esc(o.title)}</b> ${o.active===false?`<span class="pill" style="background:#fee2e2;color:#991b1b">Paused</span>`:`<span class="pill" style="background:#dcfce7;color:#166534">Live</span>`}<div class="muted">${esc(o.desc||"")} ${o.code?`· Code: <b>${esc(o.code)}</b>`:""}</div></div><div class="row"><button class="secondary" type="button" data-tog-off="${esc(o.id)}" style="padding:6px 10px;font-size:12px">${o.active===false?"Show":"Pause"}</button><button class="danger" type="button" data-del-off="${esc(o.id)}" style="padding:6px 10px;font-size:12px">Delete</button></div></div>`).join("") || `<p class="muted">No offers created yet.</p>`;
+  $("offersList").querySelectorAll("[data-tog-off]").forEach(btn=>btn.addEventListener("click",async()=>{
+    const id=btn.dataset.togOff, off=offers.find(x=>String(x.id)===String(id));if(!off)return;
+    off.active=(off.active===false);
+    await fetch(CLOUD_URL+"/offers/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(off)});
+    toast(off.active?"Offer is now LIVE!":"Offer paused."); renderAll();
+  }));
+  $("offersList").querySelectorAll("[data-del-off]").forEach(btn=>btn.addEventListener("click",async()=>{
+    const id=btn.dataset.delOff; offers=offers.filter(x=>String(x.id)!==String(id));
+    await fetch(CLOUD_URL+"/offers/"+id+".json",{method:"DELETE"}); toast("Offer deleted."); renderAll();
+  }));
+}
+
+$("addOfferBtn").addEventListener("click",async()=>{
+  const title=$("oTitle").value.trim(), code=$("oCode").value.trim().toUpperCase(), desc=$("oDesc").value.trim();
+  if(!title) return toast("Please enter an offer title.");
+  const id="OFF"+Date.now(), obj={id,title,code,desc,active:true,createdAt:new Date().toISOString()};
+  offers.unshift(obj);
+  await fetch(CLOUD_URL+"/offers/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(obj)});
+  $("oTitle").value="";$("oCode").value="";$("oDesc").value="";
+  toast("✓ Offer published to Customer App!"); renderAll();
+});
+
+
+/* DELIVERY PERSONS & DECLARATION FORM */
+function printDeclarationForm(dp){
+  const name = dp?.name || "___________________________";
+  const phone = dp?.phone || "__________________";
+  const aadhaar = dp?.aadhaar || "______________________";
+  const addr = dp?.address || "_______________________________________________________";
+  const today = new Date().toLocaleDateString("en-IN");
+  const area = $("printReportArea");
+  area.innerHTML = `
+    <div style="font-family:Arial,sans-serif;color:#0f172a;max-width:720px;margin:0 auto;padding:18px;border:2px solid #312e81;border-radius:10px">
+      <div style="text-align:center;border-bottom:2px solid #cbd5e1;padding-bottom:10px;margin-bottom:14px">
+        <h2 style="margin:0;color:#312e81">ANSH ONLINE STORE — MOGA, PUNJAB</h2>
+        <div style="font-size:13px;font-weight:700;margin-top:4px;color:#475569">DELIVERY PARTNER DECLARATION & UNDERTAKING FORM</div>
+      </div>
+      <p style="font-size:13px;line-height:1.7">
+        I, <b>${esc(name)}</b>, Mobile No. <b>${esc(phone)}</b>, Aadhaar No. <b>${esc(aadhaar)}</b>,
+        residing at <b>${esc(addr)}</b>, hereby declare and agree to work as a Delivery Partner for
+        <b>ANSH ONLINE STORE</b> (Moga, Punjab) under the following terms:
+      </p>
+      <ol style="font-size:13px;line-height:1.75;padding-left:20px">
+        <li>I have submitted my genuine identity proof (Aadhaar Card), photograph, and current residential address.</li>
+        <li>I will handle all customer products safely and deliver them on time in proper condition.</li>
+        <li>Any cash / product payment collected by me from customers (COD or direct payment) belongs strictly to <b>ANSH ONLINE STORE</b> and I will deposit the full amount with the company without delay.</li>
+        <li>I will behave politely with customers and follow all traffic and local safety rules while on duty.</li>
+        <li>In case of any loss, damage, or misappropriation of goods or cash due to my negligence, I take full responsibility to compensate the store.</li>
+        <li>I confirm that all information provided above is true and correct to the best of my knowledge.</li>
+      </ol>
+      <div style="display:flex;justify-content:space-between;margin-top:44px;font-size:13px">
+        <div>
+          <b>Date:</b> ${today}<br><br>
+          <b>Place:</b> Moga, Punjab
+        </div>
+        <div style="text-align:center">
+          __________________________<br>
+          <b>Signature of Delivery Partner</b><br>
+          <span style="font-size:11px;color:#64748b">(${esc(dp?.name || "Full Name & Thumb Impression")})</span>
+        </div>
+        <div style="text-align:center">
+          __________________________<br>
+          <b>For ANSH ONLINE STORE</b><br>
+          <span style="font-size:11px;color:#64748b">(Authorized Signatory)</span>
+        </div>
+      </div>
+    </div>`;
+  area.classList.remove("hidden"); window.print(); area.classList.add("hidden");
+}
+
+$("previewBlankDeclBtn").addEventListener("click", ()=>printDeclarationForm(null));
+
+$("addDpBtn").addEventListener("click", async ()=>{
+  const name=$("dpName").value.trim(), phone=$("dpPhone").value.trim(), aadhaar=$("dpAadhaar").value.trim(), address=$("dpAddress").value.trim();
+  if(!name || !phone || !aadhaar || !address) return toast("Fill Name, Contact, Aadhaar & Address.");
+  const toDataUrl = file => file ? new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(file);}) : Promise.resolve("");
+  const photo = await toDataUrl($("dpPhoto").files[0]);
+  const declSoftCopy = await toDataUrl($("dpDeclFile").files[0]);
+  const id = "DP"+Date.now();
+  const obj = {id, name, phone, aadhaar, address, photo, declSoftCopy, createdAt:new Date().toLocaleDateString("en-IN")};
+  dps.unshift(obj);
+  await fetch(CLOUD_URL+"/delivery_persons/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(obj)});
+  $("dpName").value="";$("dpPhone").value="";$("dpAadhaar").value="";$("dpAddress").value="";$("dpPhoto").value="";$("dpDeclFile").value="";
+  toast("✓ Delivery person saved!"); renderDelivery(); renderReports();
+});
+
+function renderDelivery(){
+  // Populate Delivery Boy list
+  $("dpList").innerHTML = dps.map(d=>`
+    <div class="row" style="justify-content:space-between;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin:8px 0">
+      <div class="row" style="flex:1;min-width:220px">
+        ${d.photo ? `<img src="${d.photo}" alt="${esc(d.name)}" style="width:48px;height:48px;border-radius:10px;object-fit:cover;border:1px solid #cbd5e1">` : `<div style="width:48px;height:48px;border-radius:10px;background:#e0e7ff;display:grid;place-items:center;font-size:22px">🚚</div>`}
+        <div>
+          <b>${esc(d.name)}</b> <span class="pill">${esc(d.phone)}</span>
+          <div class="muted">Aadhaar: <b>${esc(d.aadhaar)}</b> · Added: ${esc(d.createdAt||"")}</div>
+          <div class="muted">${esc(d.address)}</div>
+        </div>
+      </div>
+      <div class="row">
+        <button class="secondary" type="button" data-dp-decl="${esc(d.id)}" style="padding:6px 10px;font-size:12px">🖨️ Declaration Form</button>
+        ${d.declSoftCopy ? `<a href="${d.declSoftCopy}" download="Declaration_${esc(d.name)}" style="text-decoration:none"><button class="green" type="button" style="padding:6px 10px;font-size:12px">⬇ Signed Copy</button></a>` : `<span class="muted" style="font-size:11px">No soft copy</span>`}
+        <button class="danger" type="button" data-dp-del="${esc(d.id)}" style="padding:6px 10px;font-size:12px">Delete</button>
+      </div>
+    </div>`).join("") || `<p class="muted">No delivery persons added yet.</p>`;
+
+  $("dpList").querySelectorAll("[data-dp-decl]").forEach(b=>b.addEventListener("click",()=>{
+    const d=dps.find(x=>String(x.id)===String(b.dataset.dpDecl)); if(d) printDeclarationForm(d);
+  }));
+  $("dpList").querySelectorAll("[data-dp-del]").forEach(b=>b.addEventListener("click",async()=>{
+    const id=b.dataset.dpDel; dps=dps.filter(x=>String(x.id)!==String(id));
+    await fetch(CLOUD_URL+"/delivery_persons/"+id+".json",{method:"DELETE"});
+    toast("Delivery person removed."); renderDelivery(); renderReports();
+  }));
+
+  // Populate Filter dropdown safely (skip if user has it open)
+  const sel=$("dlFilterBoy");
+  if(sel && document.activeElement !== sel){
+    const prev=sel.value;
+    sel.innerHTML = `<option value="all">All Delivery Persons</option>` + dps.map(d=>`<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("");
+    if([...sel.options].some(o=>o.value===prev)) sel.value=prev;
+  }
+
+  renderDeliveryLedger();
+}
+
+function getFilteredLedgerOrders(){
+  const boyId = $("dlFilterBoy")?.value || "all";
+  return os.filter(o => (o.deliveryBoyId || o.deliveryStatus==="Delivered") && (boyId==="all" || String(o.deliveryBoyId)===String(boyId)));
+}
+
+function renderDeliveryLedger(){
+  const rows = getFilteredLedgerOrders();
+  const totalCharges = rows.reduce((a,o)=>a+Number(o.deliveryBoyCharge??o.deliveryFee??0),0);
+  const totalCollect = rows.reduce((a,o)=>a+Number(o.t||0),0);
+  $("dlCount").textContent = rows.length;
+  $("dlCharges").textContent = money(totalCharges);
+  $("dlCollect").textContent = money(totalCollect);
+
+  $("dlTableWrap").innerHTML = `<table>
+    <thead><tr><th>Order / Date</th><th>Product(s)</th><th>Delivery Person</th><th>Charge Payable</th><th>Payment to Deposit</th><th>Status</th><th>Action</th></tr></thead>
+    <tbody>${rows.map(o=>`<tr>
+      <td><b>#${esc(o.id)}</b><div class="muted">${esc(o.deliveredAt||o.createdAt||"")}</div></td>
+      <td>${(o.items||[]).map(i=>esc(i.name)+" x"+i.q).join(", ")||"—"}</td>
+      <td>${esc(o.deliveryBoyName||"Unassigned")}</td>
+      <td><b>${money(o.deliveryBoyCharge??o.deliveryFee??0)}</b></td>
+      <td><b>${money(o.t)}</b><div class="muted">${esc(o.payment||"")}</div></td>
+      <td><span class="pill" style="background:${o.settlementStatus==="Settled"?"#dcfce7":"#fef3c7"};color:${o.settlementStatus==="Settled"?"#166534":"#92400e"}">${esc(o.settlementStatus||"Pending")}</span></td>
+      <td><button class="secondary" type="button" data-settle="${esc(o.id)}" style="padding:5px 9px;font-size:11px">${o.settlementStatus==="Settled"?"Mark Pending":"Mark Settled"}</button></td>
+    </tr>`).join("") || `<tr><td colspan="7" style="text-align:center;color:#64748b;padding:12px">No delivery assignments yet. Assign a delivery person from the Live Orders tab.</td></tr>`}</tbody>
+  </table>`;
+
+  $("dlTableWrap").querySelectorAll("[data-settle]").forEach(btn=>btn.addEventListener("click",async()=>{
+    const id=btn.dataset.settle, ord=os.find(x=>String(x.id)===String(id)); if(!ord)return;
+    ord.settlementStatus = ord.settlementStatus==="Settled" ? "Pending" : "Settled";
+    await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ord)});
+    toast("✓ Settlement updated!"); renderDeliveryLedger(); renderReports();
+  }));
+}
+
+$("dlFilterBoy").addEventListener("change", renderDeliveryLedger);
+$("dlCsvBtn").addEventListener("click", ()=>downloadCSV("delivery_ledger"));
+$("dlPdfBtn").addEventListener("click", ()=>downloadPDF("delivery_ledger"));
+
+/* REPORTS CENTER (EXCEL CSV + PRINT-TO-PDF) */
+function getReportDataset(key){
+  const orderRow = o => [o.id, o.createdAt||"", o.n||"", o.phone||"", o.address||"", o.deliveryStatus||"Order Placed", o.payment||"", o.t||0];
+  const orderCols = ["Order ID","Date","Customer Name","Phone","Address","Status","Payment","Total (INR)"];
+  if(key==="customers"){
+    return {
+      title:"Customers List Report",
+      cols:["Name","Mobile","Address","Registered Date"],
+      rows:customers.map(c=>[c.name||"", c.phone||"", c.address||"", c.registeredAt?new Date(c.registeredAt).toLocaleDateString("en-IN"):""])
+    };
+  }
+  if(key==="all_orders") return {title:"All Orders Report", cols:orderCols, rows:os.map(orderRow)};
+  if(key==="completed_orders") return {title:"Completed Orders Report", cols:orderCols, rows:os.filter(o=>o.deliveryStatus==="Delivered").map(orderRow)};
+  if(key==="pending_orders") return {title:"Pending Orders Report", cols:orderCols, rows:os.filter(o=>!["Delivered","Cancelled"].includes(o.deliveryStatus)).map(orderRow)};
+  if(key==="cancelled_orders") return {title:"Cancelled Orders Report", cols:orderCols, rows:os.filter(o=>o.deliveryStatus==="Cancelled").map(orderRow)};
+  if(key==="inventory") return {title:"Product Inventory Report", cols:["ID","Product Name","Category","Price (INR)","Stock","Stock Status"], rows:ps.map(p=>[p.id, p.n||"", p.c||"", p.p||0, p.s||0, Number(p.s)<=5?"LOW STOCK":"In Stock"])};
+  if(key==="delivery_persons") return {title:"Delivery Persons Directory", cols:["Name","Contact","Aadhaar No.","Address","Added Date","Soft Copy Uploaded"], rows:dps.map(d=>[d.name||"", d.phone||"", d.aadhaar||"", d.address||"", d.createdAt||"", d.declSoftCopy?"Yes":"No"])};
+  if(key==="delivery_ledger") return {title:"Delivery Ledger & Settlement Report", cols:["Order ID","Date","Products","Delivery Person","Delivery Charge Payable (INR)","Customer Payment to Deposit (INR)","Payment Mode","Order Status","Settlement"], rows:getFilteredLedgerOrders().map(o=>[o.id, o.deliveredAt||o.createdAt||"", (o.items||[]).map(i=>(i.name||"Item")+" x"+(i.q||1)).join(" | "), o.deliveryBoyName||"Unassigned", o.deliveryBoyCharge??o.deliveryFee??0, o.t||0, o.payment||"", o.deliveryStatus||"", o.settlementStatus||"Pending"])};
+  return null;
+}
+
+function downloadCSV(key){
+  const ds=getReportDataset(key); if(!ds)return;
+  const csvEsc=v=>`"${String(v??"").replace(/"/g,'""')}"`;
+  const csv=[ds.cols.map(csvEsc).join(","), ...ds.rows.map(r=>r.map(csvEsc).join(","))].join("\r\n");
+  const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8;"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a"); a.href=url; a.download=`ANSH_${key}_${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  toast(`✓ Downloaded ${ds.title} (Excel)`);
+}
+
+function downloadPDF(key){
+  const ds=getReportDataset(key); if(!ds)return;
+  const area=$("printReportArea");
+  area.innerHTML=`
+    <div style="font-family:Arial,sans-serif;color:#1e293b">
+      <h2 style="margin:0;color:#312e81">ANSH ONLINE STORE — ${esc(ds.title)}</h2>
+      <p style="margin:4px 0 12px;font-size:12px;color:#64748b">Generated on: ${new Date().toLocaleString("en-IN")} · Total Records: ${ds.rows.length}</p>
+      <table style="width:100%;border-collapse:collapse">
+        <thead><tr>${ds.cols.map(c=>`<th style="border:1px solid #cbd5e1;background:#f1f5f9;padding:7px;font-size:11px;text-align:left">${esc(c)}</th>`).join("")}</tr></thead>
+        <tbody>${ds.rows.map(r=>`<tr>${r.map(v=>`<td style="border:1px solid #cbd5e1;padding:6px;font-size:11px">${esc(v)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${ds.cols.length}" style="text-align:center;padding:12px;font-size:12px">No records found.</td></tr>`}</tbody>
+      </table>
+    </div>`;
+  area.classList.remove("hidden"); window.print(); area.classList.add("hidden");
+}
+
+function renderReports(){
+  const defs=[
+    {key:"customers", icon:"👥", title:"Customers List", desc:`${customers.length} registered customers with phone & address`},
+    {key:"all_orders", icon:"📦", title:"All Orders Report", desc:`${os.length} total orders placed across all statuses`},
+    {key:"completed_orders", icon:"✅", title:"Completed Orders", desc:`${os.filter(o=>o.deliveryStatus==="Delivered").length} delivered orders`},
+    {key:"pending_orders", icon:"⏳", title:"Pending Orders", desc:`${os.filter(o=>!["Delivered","Cancelled"].includes(o.deliveryStatus)).length} orders placed / packed / out for delivery`},
+    {key:"cancelled_orders", icon:"❌", title:"Cancelled Orders", desc:`${os.filter(o=>o.deliveryStatus==="Cancelled").length} cancelled orders`},
+    {key:"inventory", icon:"🏷️", title:"Inventory & Low Stock", desc:`${ps.length} products (${ps.filter(p=>Number(p.s)<=5).length} low stock)`},
+    {key:"delivery_persons", icon:"🚚", title:"Delivery Persons List", desc:`${dps.length} registered delivery partners with Aadhaar & address`},
+    {key:"delivery_ledger", icon:"💰", title:"Delivery Charges & Cash Ledger", desc:`Charges payable & customer payments to deposit in company`}
+  ];
+  $("reportGrid").innerHTML = defs.map(d=>`
+    <div class="report-card">
+      <div><h4>${d.icon} ${d.title}</h4><p>${d.desc}</p></div>
+      <div class="row">
+        <button class="green" type="button" data-csv="${d.key}" style="flex:1;padding:8px;font-size:12px">⬇ Excel (.csv)</button>
+        <button class="pdf" type="button" data-pdf="${d.key}" style="flex:1;padding:8px;font-size:12px">📄 PDF / Print</button>
+      </div>
+    </div>`).join("");
+  $("reportGrid").querySelectorAll("[data-csv]").forEach(b=>b.addEventListener("click",()=>downloadCSV(b.dataset.csv)));
+  $("reportGrid").querySelectorAll("[data-pdf]").forEach(b=>b.addEventListener("click",()=>downloadPDF(b.dataset.pdf)));
+}
+
+$("saveFeeBtn").addEventListener("click",async()=>{
+  fee=Number($("feeInput").value)||0;
+  await fetch(CLOUD_URL+"/fee.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(fee)});
+  toast("✓ Delivery fee saved!");
+});
+$("saveCredsBtn").addEventListener("click",()=>{
+  const u=$("newAdminUser").value.trim(), p=$("newAdminPass").value.trim();
+  if(!u||!p) return toast("Enter both username and password.");
+  creds={user:u,pass:p}; write("creds",creds);
+  $("newAdminUser").value="";$("newAdminPass").value="";
+  toast("✓ Admin credentials updated!");
+});
+
+/* DATE-WISE BACKUP, RESTORE & CLEAR COMPLETED ORDERS */
+$("admBackupBtn").addEventListener("click", ()=>{
+  const dt = $("admBackupDate").value; // YYYY-MM-DD or ""
+  let backupOrders = os;
+  if(dt){
+    backupOrders = os.filter(o=>{
+      if(o.createdAtISO) return o.createdAtISO.slice(0,10) === dt;
+      return String(o.createdAt||"").includes(dt);
+    });
+  }
+  const payload = {
+    app: "ANSH_ONLINE_STORE_ADMIN",
+    backupDate: new Date().toISOString(),
+    filterDate: dt || "ALL",
+    fee, categories: cats, products: ps, orders: backupOrders,
+    customers, delivery_persons: dps, offers
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ANSH_ADMIN_BACKUP_${dt || new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  toast(`✓ Backup downloaded (${backupOrders.length} orders)!`);
+});
+
+$("admRestoreBtn").addEventListener("click", async ()=>{
+  const file = $("admRestoreFile").files[0];
+  if(!file) return toast("Please select a backup .json file first.");
+  if(!confirm("Restore data from this backup file? This will merge/overwrite matching records in Firebase.")) return;
+  try{
+    const txt = await file.text();
+    const data = JSON.parse(txt);
+    if(Array.isArray(data.categories)){
+      cats = data.categories;
+      await fetch(CLOUD_URL+"/categories.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(cats)});
+    }
+    if(Array.isArray(data.products)){
+      ps = data.products;
+      recentProductSaveAt = Date.now();
+      await fetch(CLOUD_URL+"/products.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ps)});
+    }
+    if(Array.isArray(data.orders)){
+      for(const o of data.orders){
+        if(o && o.id){
+          await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)});
+        }
+      }
+    }
+    if(typeof data.fee === "number"){
+      fee = data.fee;
+      await fetch(CLOUD_URL+"/fee.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(fee)});
+    }
+    $("admRestoreFile").value = "";
+    toast("✓ Backup restored to live cloud!");
+    await pullAll();
+  }catch(e){
+    alert("Invalid backup file or restore error: " + e.message);
+  }
+});
+
+$("admClearCompBtn").addEventListener("click", async ()=>{
+  const comp = os.filter(o => o.deliveryStatus === "Delivered");
+  if(!comp.length) return toast("No completed orders to delete.");
+  if(!confirm(`Are you sure you want to delete all ${comp.length} Completed (Delivered) orders? Pending orders will NOT be deleted.`)) return;
+  if(!confirm("Final Confirmation: This action is permanent. Proceed to delete Completed Orders History?")) return;
+  try{
+    for(const o of comp){
+      await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"});
+    }
+    os = os.filter(o => o.deliveryStatus !== "Delivered");
+    toast(`✓ Deleted ${comp.length} completed orders.`);
+    renderAll();
+  }catch(e){
+    alert("Failed to delete completed orders: " + e.message);
+  }
+});
+
+</script>
+</body>
+</html>

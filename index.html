@@ -201,6 +201,15 @@ td,th{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px
 
     <section id="ordersView" class="hidden">
       <div class="section-head"><h3>📦 My Orders (Live Tracking)</h3></div>
+      <div class="card" style="padding:12px">
+        <div style="font-size:13px;font-weight:700;color:#312e81;margin-bottom:6px">💾 Backup / Restore & Clear History</div>
+        <div class="row">
+          <input id="custBackupDate" type="date" style="padding:7px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px">
+          <button id="custBackupBtn" type="button" style="padding:7px 11px;font-size:12px">⬇ Backup (.json)</button>
+          <label class="ghost" style="padding:7px 11px;font-size:12px;border-radius:10px;cursor:pointer;display:inline-block">♻️ Restore <input id="custRestoreFile" type="file" accept=".json,application/json" style="display:none"></label>
+        </div>
+        <button id="custClearCompBtn" type="button" class="danger" style="width:100%;margin-top:8px;padding:8px 12px;font-size:12px">🗑️ Delete My Completed Orders History</button>
+      </div>
       <div id="myOrders"></div>
     </section>
   </main>
@@ -220,6 +229,7 @@ td,th{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px
     <button id="statusClose" type="button" style="min-width:110px">OK</button>
   </div>
 </div>
+
 <div id="toast" class="toast"></div>
 <div id="printArea" class="hidden"></div>
 
@@ -231,12 +241,16 @@ function read(k,d){try{const v=JSON.parse(localStorage.getItem("ansh_"+k));retur
 function write(k,v){try{localStorage.setItem("ansh_"+k,JSON.stringify(v))}catch(e){}}
 let CLOUD_URL = (read("cloud_url","") || DEFAULT_CLOUD_URL).replace(/\/+$/,"");
 
-const CATEGORY_LIST = [
+let CATEGORY_LIST = [
   {name:"Fashion", icon:"👕"},
   {name:"Electronics", icon:"🎧"},
   {name:"Home & Kitchen", icon:"🍱"},
   {name:"Beauty", icon:"🧴"},
   {name:"Grocery", icon:"🛒"},
+  {name:"Mobile Accessories", icon:"📱"},
+  {name:"Footwear", icon:"👟"},
+  {name:"Kids & Toys", icon:"🧸"},
+  {name:"Stationery", icon:"📚"},
   {name:"Other", icon:"📦"}
 ];
 const initial=[
@@ -247,7 +261,23 @@ const initial=[
 ];
 
 let ps=read("products",initial), os=read("orders",[]), offers=read("offers",[]), basket=[], fee=read("fee",40);
+let storeUpiId = read("store_upi_id", ""), storeUpiQrData = read("store_upi_qr_data", "");
 let savedProfile = read("customer_profile", null);
+
+let recentCustOrderIds = {};
+let prevOrderStatuses = {};
+function playAlertBeep(){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = "sine"; osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.15, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.35);
+  }catch(e){}
+}
+
 let currentUser = null, generatedOtp = "", activeCategory = "All", currentTab = "categories", currentPromoProduct = null, promoIndex = 0;
 
 function setSyncStatus(online,msg){$("syncDot").classList.toggle("offline",!online);$("syncText").textContent=msg;}
@@ -255,6 +285,19 @@ function showToast(msg){const t=$("toast");t.textContent=msg;t.classList.add("sh
 function statusBox(ok,title,message){$("statusIcon").textContent=ok?"✓":"!";$("statusIcon").style.color=ok?"#087443":"#b91c1c";$("statusTitle").textContent=title;$("statusText").textContent=message;$("statusBox").classList.remove("hidden");}
 $("statusClose").addEventListener("click",()=>$("statusBox").classList.add("hidden"));
 const money=n=>"₹"+Number(n||0).toLocaleString("en-IN");
+
+/* UNIVERSAL DROPDOWN & FORM PROTECTION GUARD */
+function isAnyDropdownActive(rootId){
+  const el = document.activeElement;
+  if(!el) return false;
+  if(rootId){
+    const root = document.getElementById(rootId);
+    if(!root || !root.contains(el)) return false;
+  }
+  const tag = (el.tagName || "").toUpperCase();
+  return tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA";
+}
+
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function showAuthError(msg){$("authError").textContent=msg;$("authError").classList.remove("hidden")}
 function hideAuthError(){$("authError").classList.add("hidden")}
@@ -262,20 +305,48 @@ function hideAuthError(){$("authError").classList.add("hidden")}
 async function pullFromCloud(){
   if(!CLOUD_URL){setSyncStatus(false,"Cloud URL Missing");return;}
   try{
-    const [pRes, oRes, fRes, offRes] = await Promise.all([
+    const [pRes, oRes, fRes, offRes, catRes, setRes] = await Promise.all([
       fetch(CLOUD_URL+"/products.json?t="+Date.now()),
       fetch(CLOUD_URL+"/orders.json?t="+Date.now()),
       fetch(CLOUD_URL+"/fee.json?t="+Date.now()),
-      fetch(CLOUD_URL+"/offers.json?t="+Date.now())
+      fetch(CLOUD_URL+"/offers.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/categories.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/settings.json?t="+Date.now())
     ]);
     if(!pRes.ok){setSyncStatus(false,"Cloud Error ("+pRes.status+")");return;}
-    const pData=await pRes.json(), oData=await oRes.json(), fData=await fRes.json(), offData=await offRes.json();
+    const pData=await pRes.json(), oData=await oRes.json(), fData=await fRes.json(), offData=await offRes.json(), catData=await catRes.json(), setData=await setRes.json();
+    if(setData && typeof setData==="object"){
+      if(typeof setData.upiId==="string"){ storeUpiId = setData.upiId; write("store_upi_id", storeUpiId); }
+      if(typeof setData.upiQrData==="string"){ storeUpiQrData = setData.upiQrData; write("store_upi_qr_data", storeUpiQrData); }
+    }
+    if(Array.isArray(catData) && catData.length) CATEGORY_LIST = catData;
+    else if(catData && typeof catData==="object") CATEGORY_LIST = Object.values(catData);
     ps = Array.isArray(pData) ? pData : (pData && typeof pData==="object" ? Object.values(pData) : ps);
-    os = oData && typeof oData==="object" ? Object.values(oData).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0)) : [];
+    const freshOs = oData && typeof oData==="object" ? Object.values(oData) : [];
+    const nowT = Date.now();
+    const mergedMap = {};
+    freshOs.forEach(o=>{ mergedMap[o.id]=o; });
+    os.forEach(lo=>{ if(nowT-(recentCustOrderIds[lo.id]||0)<7000 && !mergedMap[lo.id]) mergedMap[lo.id]=lo; });
+    os = Object.values(mergedMap).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
     if(typeof fData==="number") fee=fData;
     offers = offData && typeof offData==="object" ? Object.values(offData).filter(x=>x && x.active!==false) : [];
     write("products",ps);write("orders",os);write("fee",fee);write("offers",offers);
-    if(currentUser) refreshCurrentView();
+    if(currentUser){
+      const mine = os.filter(o=>o.phone===currentUser.phone);
+      mine.forEach(o=>{
+        const key = o.id;
+        const sig = `${o.deliveryStatus||""}|${o.paymentStatus||""}`;
+        if(prevOrderStatuses[key] && prevOrderStatuses[key] !== sig){
+          playAlertBeep();
+          showToast(`🔔 Order #${o.id}: ${o.deliveryStatus} (${o.paymentStatus||"Pending"})`);
+        }
+        prevOrderStatuses[key] = sig;
+
+      });
+      if(!isAnyDropdownActive('scrollArea')){
+        refreshCurrentView();
+      }
+    }
     setSyncStatus(true,"Live Connected ✓");
   }catch(e){setSyncStatus(false,"Reconnecting...");}
 }
@@ -432,7 +503,7 @@ function renderProducts(){
   let list=ps;
   if(q){$("activeCatTitle").textContent=`Search: "${q}"`; list=ps.filter(p=>String(p.n||"").toLowerCase().includes(q)||String(p.c||"").toLowerCase().includes(q));}
   else{$("activeCatTitle").textContent=activeCategory; if(activeCategory!=="All") list=ps.filter(p=>p.c===activeCategory);}
-  $("prodGrid").innerHTML = list.map(p=>`<div class="product"><div>${p.image?`<img class="product-photo" src="${p.image}" alt="${esc(p.n)}">`:`<div class="pic">${p.e||"📦"}</div>`}<div class="muted">${esc(p.c)} · Stock ${p.s}</div><div class="prod-name">${esc(p.n)}</div><div class="price">${money(p.p)}</div></div><button data-cart="${p.id}" ${p.s<1?"disabled":""}>${p.s<1?"Out of Stock":"Add to Cart"}</button></div>`).join("") || `<div class="card" style="grid-column:1/-1;text-align:center;color:#64748b">No products available in this category yet.</div>`;
+  $("prodGrid").innerHTML = list.map(p=>`<div class="product"><div>${p.image?`<img class="product-photo" src="${p.image}" alt="${esc(p.n)}">`:`<div class="pic">${p.e||"📦"}</div>`}<div class="muted">${esc(p.c)} · Stock ${p.s}</div><div class="prod-name">${esc(p.n)}</div>${p.specs?`<div class="muted" style="font-size:11px;margin:2px 0">${esc(p.specs)}</div>`:""}<div class="price">${money(p.p)}</div></div><button data-cart="${p.id}" ${p.s<1?"disabled":""}>${p.s<1?"Out of Stock":"Add to Cart"}</button></div>`).join("") || `<div class="card" style="grid-column:1/-1;text-align:center;color:#64748b">No products available in this category yet.</div>`;
   $("prodGrid").querySelectorAll("[data-cart]").forEach(b=>b.addEventListener("click",()=>putCart(Number(b.dataset.cart))));
 }
 
@@ -441,6 +512,7 @@ function changeQty(id,delta){const x=basket.find(x=>x.id===id),p=ps.find(x=>x.id
 function removeCart(id){basket=basket.filter(x=>x.id!==id);updateCartBadge();renderCart();}
 
 function renderCart(){
+  if(isAnyDropdownActive('cart')) return;
   const sub=basket.reduce((a,x)=>{const p=ps.find(p=>p.id===x.id);return a+(p?p.p*x.q:0)},0);
   if(!basket.length){$("cart").innerHTML=`<p class="muted" style="text-align:center;margin:16px 0">Your cart is empty. Browse categories to add products.</p>`;return;}
   $("cart").innerHTML = basket.map(x=>{const p=ps.find(p=>p.id===x.id);if(!p)return"";return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #e2e8f0;padding:10px 0"><div style="flex:1;min-width:120px"><b>${esc(p.n)}</b><div class="muted">${money(p.p)} each · ${money(p.p*x.q)}</div></div><div class="qtyControls"><button type="button" data-minus="${p.id}">−</button><b>${x.q}</b><button type="button" data-plus="${p.id}">+</button><button type="button" class="danger" data-remove="${p.id}">🗑</button></div></div>`;}).join("") +
@@ -451,30 +523,114 @@ function renderCart(){
   $("checkoutBtn").addEventListener("click", checkout);
 }
 
+let isPlacingOrder = false;
 async function checkout(){
+  if(isPlacingOrder) return; // Prevent double-click / double-tap duplicate orders
+  const btn = $("checkoutBtn");
   const n=$("buyer").value.trim(), ph=currentUser.phone, ad=$("address").value.trim();
   if(!basket.length||!n||!ad) return statusBox(false,"Incomplete Details","Please fill in your name, products, and delivery address.");
-  await pullFromCloud();
-  for(const x of basket){const p=ps.find(p=>p.id===x.id);if(!p||p.s<x.q)return statusBox(false,"Stock Changed","Stock for one of your items changed. Please review your cart.");}
-  const sub=basket.reduce((a,x)=>a+ps.find(p=>p.id===x.id).p*x.q,0);
-  const items=basket.map(x=>{const p=ps.find(p=>p.id===x.id);return{id:x.id,name:p.n,price:p.p,q:x.q}});
-  const method=$("payment").value;
-  basket.forEach(x=>ps.find(p=>p.id===x.id).s-=x.q);
-  const nowMs=Date.now(), orderId="ORD"+nowMs.toString().slice(-6)+Math.floor(10+Math.random()*89);
-  const newOrder={id:orderId,n,phone:ph,address:ad,subtotal:sub,deliveryFee:fee,t:sub+fee,deliveryStatus:"Order Placed",status:"Order Placed",payment:method,paymentStatus:"Pending",items,createdAt:new Date().toLocaleString("en-IN"),createdAtISO:new Date().toISOString(),createdAtMs:nowMs};
-  setSyncStatus(true,"Sending Order...");
+  isPlacingOrder = true;
+  if(btn){ btn.disabled = true; btn.textContent = "⏳ Placing Order..."; }
   try{
+    await pullFromCloud();
+    for(const x of basket){const p=ps.find(p=>p.id===x.id);if(!p||p.s<x.q){return statusBox(false,"Stock Changed","Stock for one of your items changed. Please review your cart.");}}
+    const sub=basket.reduce((a,x)=>a+ps.find(p=>p.id===x.id).p*x.q,0);
+    const items=basket.map(x=>{const p=ps.find(p=>p.id===x.id);return{id:x.id,name:p.n,price:p.p,q:x.q}});
+    const method=$("payment").value;
+    basket.forEach(x=>ps.find(p=>p.id===x.id).s-=x.q);
+    const nowMs=Date.now(), orderId="ORD"+nowMs.toString().slice(-6)+Math.floor(10+Math.random()*89);
+    const newOrder={id:orderId,n,phone:ph,address:ad,subtotal:sub,deliveryFee:fee,t:sub+fee,deliveryStatus:"Order Placed",status:"Order Placed",payment:method,paymentStatus:"Pending",items,createdAt:new Date().toLocaleString("en-IN"),createdAtISO:new Date().toISOString(),createdAtMs:nowMs};
+    setSyncStatus(true,"Sending Order...");
     const r1=await fetch(CLOUD_URL+"/orders/"+orderId+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(newOrder)});
     await fetch(CLOUD_URL+"/products.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ps)});
-    if(r1.ok){os.unshift(newOrder);basket=[];updateCartBadge();setSyncStatus(true,"Order Sent Live ✓");statusBox(true,"Order Confirmed!",`Order #${orderId} has been sent to the store admin.`);switchView("orders");}
-    else statusBox(false,"Order Failed","Error "+r1.status+" — please check your internet or Firebase connection.");
-  }catch(e){statusBox(false,"Connection Error","Please check your internet connection and try again.");}
+    if(r1.ok){
+      recentCustOrderIds[orderId]=Date.now();
+      os.unshift(newOrder);
+      basket=[];
+      updateCartBadge();
+      setSyncStatus(true,"Order Sent Live ✓");
+      statusBox(true,"Order Confirmed!",`Order #${orderId} has been sent to the store admin.`);
+      switchView("orders");
+    } else {
+      statusBox(false,"Order Failed","Error "+r1.status+" — please check your internet or Firebase connection.");
+    }
+  }catch(e){
+    statusBox(false,"Connection Error","Please check your internet connection and try again.");
+  }finally{
+    isPlacingOrder = false;
+    const b2 = $("checkoutBtn");
+    if(b2){ b2.disabled = false; b2.textContent = "🛍️ Place Order (Live)"; }
+  }
 }
 
 function renderOrders(){
   const mine=os.filter(o=>o.phone===currentUser?.phone);
-  $("myOrders").innerHTML = mine.map(o=>`<div class="card"><div class="row" style="justify-content:space-between"><b>Order #${esc(o.id)}</b><span class="pill">${esc(o.deliveryStatus||"Order Placed")}</span></div><p class="muted" style="margin:6px 0">${esc(o.createdAt||"")} · Payment: <b>${esc(o.paymentStatus||"Pending")}</b></p><p style="margin:6px 0">Total: <b>${money(o.t)}</b></p><button type="button" data-my-bill="${esc(o.id)}" style="padding:8px 12px;font-size:12px">Invoice / Print / PDF</button></div>`).join("") || `<div class="card" style="text-align:center;color:#64748b">Your placed orders will appear here.</div>`;
+  $("myOrders").innerHTML = mine.map(o=>{
+    const isPaid = String(o.paymentStatus||"").toLowerCase().startsWith("paid");
+    const payBadgeBg = isPaid ? "#dcfce7" : "#fef3c7";
+    const payBadgeCol = isPaid ? "#166534" : "#92400e";
+    const itemsHtml = (o.items||[]).map(i=>`<tr><td>${esc(i.name||"Item")}</td><td>${i.q||1}</td><td>${money(i.price||0)}</td><td style="text-align:right">${money((i.price||0)*(i.q||1))}</td></tr>`).join("");
+    return `<div class="card">
+      <div class="row" style="justify-content:space-between">
+        <b>Order #${esc(o.id)}</b>
+        <div class="row" style="gap:5px">
+          <span class="pill">${esc(o.deliveryStatus||"Order Placed")}</span>
+          <span class="pill" style="background:${payBadgeBg};color:${payBadgeCol}">${esc(o.paymentStatus||"Pending")}</span>
+        </div>
+      </div>
+      <div class="muted" style="margin:6px 0">
+        <b>Placed:</b> ${esc(o.createdAt||"—")}${o.deliveredAt ? ` · <b>Delivered:</b> ${esc(o.deliveredAt)}` : ""}<br>
+        <b>Customer:</b> ${esc(o.n||"")} · <b>Mobile:</b> ${esc(o.phone||"")}<br>
+        <b>Address:</b> ${esc(o.address||"—")}<br>
+        <b>Payment Mode:</b> ${esc(o.payment||"Cash on Delivery (COD)")}${o.returnReason ? `<br><b style="color:#dc2626">Return Reason:</b> ${esc(o.returnReason)}` : ""}
+      </div>
+      <table style="margin:8px 0">
+        <thead><tr><th>Product</th><th>Qty</th><th>Rate</th><th style="text-align:right">Amount</th></tr></thead>
+        <tbody>${itemsHtml}</tbody>
+      </table>
+      <div style="text-align:right;font-size:13px;margin:6px 0">
+        Subtotal: ${money(o.subtotal??(o.t-(o.deliveryFee||0)))} · Delivery: ${money(o.deliveryFee||0)}<br>
+        <b>Grand Total: ${money(o.t)}</b>
+      </div>
+      ${o.upiRequest && o.deliveryStatus!=="Delivered" && o.deliveryStatus!=="Cancelled" ? (() => {
+        const amt = Number(o.upiAmount ?? o.t ?? 0).toFixed(2);
+        const upiId = o.upiId || storeUpiId || "";
+        const qrData = o.upiQrData || storeUpiQrData || "";
+        const upiUri = upiId ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent("ANSH ONLINE STORE")}&am=${amt}&cu=INR` : "";
+        const qrSrc = qrData ? qrData : (upiId ? `https://api.qrserver.com/v1/create-qr-code/?size=190x190&data=${encodeURIComponent(upiUri)}` : "upi-qr.jpg");
+        return `<div style="text-align:center;margin:10px 0;padding:12px;background:#f0fdfa;border:2px solid #0f766e;border-radius:12px">
+          <div style="font-size:13px;font-weight:800;color:#0f766e;margin-bottom:6px">📲 Scan QR & Pay Exact Amount: ₹${amt}</div>
+          <img src="${qrSrc}" alt="UPI QR Code" style="width:190px;height:190px;object-fit:contain;border-radius:8px;background:#fff;border:1px solid #cbd5e1;padding:4px" onerror="this.style.display='none';this.nextElementSibling.style.display='block';">
+          <div style="display:none;padding:10px;background:#fef2f2;border:1px dashed #fca5a5;color:#991b1b;border-radius:8px;font-size:11px;margin:6px auto;max-width:260px">QR image not found. Please upload your QR photo in Delivery App (<b>Upload UPI QR Pic</b>) or save <b>upi-qr.jpg</b> in the same folder.</div>
+          ${upiId ? `<div style="font-size:12px;color:#334155;margin-top:5px">UPI ID: <b>${esc(upiId)}</b></div>` : `<div style="font-size:11px;color:#0f766e;margin-top:5px">Scan this QR code in PhonePe / GPay / Paytm & pay <b>₹${amt}</b></div>`}
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px">
+            ${upiUri ? `<a href="${upiUri}" style="display:inline-block;padding:8px 14px;background:#0f766e;color:#fff;border-radius:8px;text-decoration:none;font-size:12px;font-weight:700">📱 Open UPI App & Pay</a>` : ""}
+            <button type="button" data-cust-paid="${esc(o.id)}" style="background:#16a34a;padding:8px 14px;font-size:12px;border-radius:8px">✅ I Have Paid</button>
+          </div>
+          ${o.upiCustomerConfirmed ? `<div style="margin-top:6px;font-size:11px;color:#166534;font-weight:700">✓ Payment confirmation sent! Waiting for Delivery Partner to verify.</div>` : ""}
+        </div>`;
+      })() : (!isPaid && o.deliveryStatus!=="Cancelled" ? `<div class="muted" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;padding:7px 10px;border-radius:8px;margin:6px 0;font-size:11px">Note: Order will be marked Completed once payment is confirmed (Cash / UPI / Online).</div>` : "")}
+      <button type="button" data-my-bill="${esc(o.id)}" style="padding:8px 12px;font-size:12px">Invoice / Print / PDF</button>
+    </div>`;
+  }).join("") || `<div class="card" style="text-align:center;color:#64748b">Your placed orders will appear here.</div>`;
   $("myOrders").querySelectorAll("[data-my-bill]").forEach(b=>b.addEventListener("click",()=>printBill(b.dataset.myBill)));
+  $("myOrders").querySelectorAll("[data-cust-paid]").forEach(b=>b.addEventListener("click", async ()=>{
+    const id = b.dataset.custPaid;
+    const ord = os.find(x=>String(x.id)===String(id));
+    if(!ord) return;
+    const updated = {...ord, upiCustomerConfirmed:true, upiConfirmedAt:new Date().toLocaleString("en-IN"), paymentStatus:"UPI Payment Claimed (Verify)"};
+    b.disabled = true; b.textContent = "Sending...";
+    try{
+      const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
+      if(res.ok){
+        const idx = os.findIndex(x=>String(x.id)===String(id));
+        if(idx !== -1) os[idx] = updated;
+        playAlertBeep();
+        showToast("✓ Payment confirmation sent to Delivery Partner & Admin!");
+        renderOrders();
+      }
+    }catch(e){ statusBox(false,"Error",e.message); b.disabled=false; b.textContent="✅ I Have Paid"; }
+  }));
 }
 
 function printBill(id){
@@ -494,6 +650,47 @@ $("navOrdersBtn").addEventListener("click",()=>switchView("orders"));
 
 renderAuthState();
 pullFromCloud();
+
+$("custBackupBtn").addEventListener("click", ()=>{
+  const dt = $("custBackupDate").value;
+  let mine = os.filter(o=>o.phone===currentUser?.phone);
+  if(dt) mine = mine.filter(o=>o.createdAtISO ? o.createdAtISO.slice(0,10)===dt : String(o.createdAt||"").includes(dt));
+  const payload = {app:"ANSH_CUSTOMER_ORDERS", phone:currentUser?.phone||"", filterDate:dt||"ALL", backupDate:new Date().toISOString(), orders:mine};
+  const blob = new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href=url; a.download=`ANSH_MY_ORDERS_${dt||new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  showToast(`✓ Backed up ${mine.length} orders!`);
+});
+$("custRestoreFile").addEventListener("change", async (ev)=>{
+  const file = ev.target.files[0]; if(!file) return;
+  if(!confirm("Restore your orders from this backup file?")) { ev.target.value=""; return; }
+  try{
+    const data = JSON.parse(await file.text());
+    if(!Array.isArray(data.orders)) throw new Error("No orders found in file.");
+    for(const o of data.orders){
+      if(o && o.id && o.phone===currentUser?.phone){
+        await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(o)});
+      }
+    }
+    ev.target.value=""; showToast("✓ Orders restored!"); await pullFromCloud();
+  }catch(e){ statusBox(false,"Restore Failed",e.message); ev.target.value=""; }
+});
+$("custClearCompBtn").addEventListener("click", async ()=>{
+  const mineComp = os.filter(o=>o.phone===currentUser?.phone && o.deliveryStatus==="Delivered");
+  if(!mineComp.length) return showToast("No completed orders to delete.");
+  if(!confirm(`Delete all ${mineComp.length} of your Completed (Delivered) orders? Pending orders will remain safe.`)) return;
+  try{
+    for(const o of mineComp){
+      await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"});
+    }
+    os = os.filter(o=>!(o.phone===currentUser?.phone && o.deliveryStatus==="Delivered"));
+    showToast(`✓ Deleted ${mineComp.length} completed orders.`);
+    renderOrders();
+  }catch(e){ statusBox(false,"Delete Failed",e.message); }
+});
+
+
 </script>
 </body>
 </html>
