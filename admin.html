@@ -681,11 +681,15 @@ function renderOrders(){
   });
 
   $("ordersList").querySelectorAll("[data-ord-save]").forEach(btn=>{
-    btn.addEventListener("click", async ()=>{
+    btn.addEventListener("click", ()=>{
       isEditingOrder = false;
       const id = btn.dataset.ordSave;
-      const st = $("ordersList").querySelector(`[data-ord-status="${id}"]`).value;
-      const boyId = $("ordersList").querySelector(`[data-ord-boy="${id}"]`).value;
+      const card = $("ordersList").querySelector(`[data-ord-card="${id}"]`);
+      const stEl = card ? card.querySelector(`[data-ord-status="${id}"]`) : null;
+      const boySelEl = card ? card.querySelector(`[data-ord-boy="${id}"]`) : null;
+      const draft = orderDrafts[id] || {};
+      const st = (stEl && stEl.value) ? stEl.value : (draft.status || "Order Placed");
+      const boyId = (boySelEl && boySelEl.value) ? boySelEl.value : (draft.boyId || "");
       if(st === "Out for Delivery" && !boyId){
         alert("Please select a Delivery Person before setting status to Out for Delivery.");
         return;
@@ -693,7 +697,6 @@ function renderOrders(){
       const ord = os.find(x=>String(x.id)===String(id));
       if(!ord) return;
       const charge = Number(ord.deliveryFee || 0);
-      const boySelEl = $("ordersList").querySelector(`[data-ord-boy="${id}"]`);
       const boy = dps.find(d=>String(d.id).trim()===String(boyId).trim());
       const selOptText = boySelEl && boySelEl.selectedIndex >= 0 ? boySelEl.options[boySelEl.selectedIndex].text : "";
       const fallbackPhone = (selOptText.match(/\d{10}/) || [""])[0];
@@ -705,24 +708,44 @@ function renderOrders(){
         deliveryBoyId: st==="Out for Delivery" ? String(boyId||"").trim() : (ord.deliveryBoyId||""),
         deliveryBoyName: st==="Out for Delivery" ? (boy ? boy.name : fallbackName) : (ord.deliveryBoyName||""),
         deliveryBoyPhone: st==="Out for Delivery" ? (boy ? boy.phone : fallbackPhone) : (ord.deliveryBoyPhone||""),
-        deliveryBoyCharge: st==="Out for Delivery" ? charge : (ord.deliveryBoyCharge??ord.deliveryFee??0)
+        deliveryBoyCharge: st==="Out for Delivery" ? charge : (ord.deliveryBoyCharge??ord.deliveryFee??0),
+        updatedAtMs: Date.now()
       };
-      btn.disabled = true; btn.textContent = "Saving...";
-      try{
-        const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
-        if(!res.ok) throw new Error("HTTP "+res.status);
-        // Lock local copy so background sync doesn't revert it
-        delete orderDrafts[id];
-        recentOrderSaves[id] = Date.now();
-        const idx = os.findIndex(x=>String(x.id)===String(id));
-        if(idx !== -1) os[idx] = updated;
-        prevAdminOrderSigs[id] = `${updated.deliveryStatus||""}|${updated.paymentStatus||""}`;
-        toast(`✓ Order #${id} saved as "${st}"!`);
-        renderAll();
-      }catch(e){
-        alert("Failed to save order update ("+e.message+"). Please check internet connection.");
-        btn.disabled = false; btn.textContent = "💾 Save Status";
-      }
+
+      // 1. INSTANT LOCAL UPDATE (UI updates immediately, zero wait!)
+      delete orderDrafts[id];
+      recentOrderSaves[id] = Date.now();
+      const idx = os.findIndex(x=>String(x.id)===String(id));
+      if(idx !== -1) os[idx] = updated;
+      prevAdminOrderSigs[id] = `${updated.deliveryStatus||""}|${updated.paymentStatus||""}`;
+      toast(`✓ Order #${id} → ${st}` + (updated.deliveryBoyName ? ` (${updated.deliveryBoyName})` : ""));
+      renderAll();
+
+      // 2. FAST NON-BLOCKING FIREBASE PATCH (sends only changed order fields -> arrives in Delivery App instantly!)
+      const patchData = {
+        deliveryStatus: updated.deliveryStatus,
+        status: updated.status,
+        deliveryBoyId: updated.deliveryBoyId,
+        deliveryBoyName: updated.deliveryBoyName,
+        deliveryBoyPhone: updated.deliveryBoyPhone,
+        deliveryBoyCharge: updated.deliveryBoyCharge,
+        updatedAtMs: updated.updatedAtMs
+      };
+      const sendPatch = () => fetch(CLOUD_URL+"/orders/"+id+".json",{
+        method:"PATCH",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(patchData)
+      });
+      sendPatch().then(res=>{
+        if(res && res.ok){
+          setSync(true, "Live Connected ✓");
+        } else {
+          setTimeout(()=>sendPatch().catch(()=>{}), 1200);
+        }
+      }).catch(()=>{
+        setSync(false, "Retrying Save...");
+        setTimeout(()=>sendPatch().catch(()=>{}), 1200);
+      });
     });
   });
 }
