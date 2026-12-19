@@ -116,7 +116,16 @@ th,td{text-align:left;padding:7px;border-bottom:1px solid #e2e8f0;font-size:12px
         <button id="dpBackupBtn" type="button" style="padding:7px 11px;font-size:12px">⬇ Backup (.json)</button>
         <label class="secondary" style="padding:7px 11px;font-size:12px;border-radius:10px;cursor:pointer;display:inline-block">♻️ Restore <input id="dpRestoreFile" type="file" accept=".json,application/json" style="display:none"></label>
       </div>
-      <button id="dpClearCompBtn" type="button" class="danger" style="width:100%;margin-top:8px;padding:8px 12px;font-size:12px">🗑️ Delete My Completed Orders History</button>
+      <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1">
+        <div style="font-size:12px;font-weight:700;color:#991b1b;margin-bottom:6px">🗑️ All Order History Delete</div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:#7f1d1d;margin-bottom:6px">
+          <label><input type="checkbox" id="dpDelAll"> All Orders</label>
+          <label><input type="checkbox" id="dpDelComp"> Completed</label>
+          <label><input type="checkbox" id="dpDelCanc"> Cancelled</label>
+          <label><input type="checkbox" id="dpDelRet"> Returned</label>
+        </div>
+        <button id="dpClearHistBtn" type="button" class="danger" style="width:100%;padding:8px 12px;font-size:12px">🗑️ Delete Selected Order History</button>
+      </div>
     </div>
     <div id="ordersWrap"></div>
   </section>
@@ -628,16 +637,28 @@ $("dpRestoreFile").addEventListener("change", async (ev)=>{
     ev.target.value=""; toast("✓ Orders restored!"); await pullCloud();
   }catch(e){ showModal(false,"Restore Failed",e.message); ev.target.value=""; }
 });
-$("dpClearCompBtn").addEventListener("click", async ()=>{
-  const doneMine = getMyOrders().filter(o=>o.deliveryStatus==="Delivered");
-  if(!doneMine.length) return toast("No completed orders to delete.");
-  if(!confirm(`Delete all ${doneMine.length} of your Completed (Delivered) orders? Pending orders will stay safe.`)) return;
+$("dpDelAll").addEventListener("change", (ev)=>{
+  const chk = ev.target.checked;
+  $("dpDelComp").checked = chk; $("dpDelCanc").checked = chk; $("dpDelRet").checked = chk;
+});
+$("dpClearHistBtn").addEventListener("click", async ()=>{
+  const delAll=$("dpDelAll").checked, delComp=$("dpDelComp").checked, delCanc=$("dpDelCanc").checked, delRet=$("dpDelRet").checked;
+  if(!delAll && !delComp && !delCanc && !delRet) return toast("Please check at least one option to delete.");
+  const toDelete = getMyOrders().filter(o=>{
+    if(delAll) return true;
+    if(delComp && o.deliveryStatus==="Delivered") return true;
+    if(delCanc && o.deliveryStatus==="Cancelled") return true;
+    if(delRet && o.deliveryStatus==="Returned to Company") return true;
+    return false;
+  });
+  if(!toDelete.length) return toast("No matching orders found.");
+  if(!confirm(`Delete ${toDelete.length} selected order(s) from history? This is permanent.`)) return;
   try{
-    for(const o of doneMine){
-      await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"});
-    }
-    os = os.filter(o=>!(doneMine.some(d=>String(d.id)===String(o.id))));
-    toast(`✓ Deleted ${doneMine.length} completed orders.`);
+    for(const o of toDelete){ await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"}); }
+    const ids = new Set(toDelete.map(x=>String(x.id)));
+    os = os.filter(o=>!ids.has(String(o.id)));
+    $("dpDelAll").checked=false; $("dpDelComp").checked=false; $("dpDelCanc").checked=false; $("dpDelRet").checked=false;
+    toast(`✓ Deleted ${toDelete.length} order(s).`);
     renderDashboard();
   }catch(e){ showModal(false,"Delete Failed",e.message); }
 });

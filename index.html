@@ -208,7 +208,16 @@ td,th{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px
           <button id="custBackupBtn" type="button" style="padding:7px 11px;font-size:12px">⬇ Backup (.json)</button>
           <label class="ghost" style="padding:7px 11px;font-size:12px;border-radius:10px;cursor:pointer;display:inline-block">♻️ Restore <input id="custRestoreFile" type="file" accept=".json,application/json" style="display:none"></label>
         </div>
-        <button id="custClearCompBtn" type="button" class="danger" style="width:100%;margin-top:8px;padding:8px 12px;font-size:12px">🗑️ Delete My Completed Orders History</button>
+        <div style="margin-top:10px;padding-top:8px;border-top:1px dashed #cbd5e1">
+          <div style="font-size:12px;font-weight:700;color:#991b1b;margin-bottom:6px">🗑️ All Order History Delete</div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:#7f1d1d;margin-bottom:6px">
+            <label><input type="checkbox" id="custDelAll"> All Orders</label>
+            <label><input type="checkbox" id="custDelComp"> Completed</label>
+            <label><input type="checkbox" id="custDelCanc"> Cancelled</label>
+            <label><input type="checkbox" id="custDelRet"> Returned</label>
+          </div>
+          <button id="custClearHistBtn" type="button" class="danger" style="width:100%;padding:8px 12px;font-size:12px">🗑️ Delete Selected Order History</button>
+        </div>
       </div>
       <div id="myOrders"></div>
     </section>
@@ -262,6 +271,15 @@ const initial=[
 
 let ps=read("products",initial), os=read("orders",[]), offers=read("offers",[]), basket=[], fee=read("fee",40);
 let storeUpiId = read("store_upi_id", ""), storeUpiQrData = read("store_upi_qr_data", "");
+const DEFAULT_SLABS = [{minKm:0,maxKm:5,fee:10},{minKm:5,maxKm:10,fee:15},{minKm:10,maxKm:15,fee:20},{minKm:15,maxKm:20,fee:30}];
+let deliverySlabs = read("delivery_slabs", DEFAULT_SLABS), selectedDistKm = 5;
+function getDeliveryFeeForKm(km){
+  const k = Math.max(0, Math.min(20, Number(km)||0));
+  const hit = deliverySlabs.find(s => k >= Number(s.minKm) && k <= Number(s.maxKm));
+  if(hit) return Math.min(30, Number(hit.fee)||0);
+  const last = deliverySlabs[deliverySlabs.length-1];
+  return last ? Math.min(30, Number(last.fee)||0) : 30;
+}
 let savedProfile = read("customer_profile", null);
 
 let recentCustOrderIds = {};
@@ -318,6 +336,7 @@ async function pullFromCloud(){
     if(setData && typeof setData==="object"){
       if(typeof setData.upiId==="string"){ storeUpiId = setData.upiId; write("store_upi_id", storeUpiId); }
       if(typeof setData.upiQrData==="string"){ storeUpiQrData = setData.upiQrData; write("store_upi_qr_data", storeUpiQrData); }
+      if(Array.isArray(setData.deliverySlabs) && setData.deliverySlabs.length){ deliverySlabs = setData.deliverySlabs; write("delivery_slabs", deliverySlabs); }
     }
     if(Array.isArray(catData) && catData.length) CATEGORY_LIST = catData;
     else if(catData && typeof catData==="object") CATEGORY_LIST = Object.values(catData);
@@ -516,10 +535,11 @@ function renderCart(){
   const sub=basket.reduce((a,x)=>{const p=ps.find(p=>p.id===x.id);return a+(p?p.p*x.q:0)},0);
   if(!basket.length){$("cart").innerHTML=`<p class="muted" style="text-align:center;margin:16px 0">Your cart is empty. Browse categories to add products.</p>`;return;}
   $("cart").innerHTML = basket.map(x=>{const p=ps.find(p=>p.id===x.id);if(!p)return"";return `<div class="row" style="justify-content:space-between;border-bottom:1px solid #e2e8f0;padding:10px 0"><div style="flex:1;min-width:120px"><b>${esc(p.n)}</b><div class="muted">${money(p.p)} each · ${money(p.p*x.q)}</div></div><div class="qtyControls"><button type="button" data-minus="${p.id}">−</button><b>${x.q}</b><button type="button" data-plus="${p.id}">+</button><button type="button" class="danger" data-remove="${p.id}">🗑</button></div></div>`;}).join("") +
-  `<p style="margin-top:12px">Subtotal: <b>${money(sub)}</b> · Delivery: <b>${money(fee)}</b><br>Grand Total: <b style="color:#4f46e5;font-size:17px">${money(sub+fee)}</b></p><div class="field">Name<input id="buyer" value="${esc(currentUser?.name||"")}"></div><div class="field">Mobile<input id="mobile" value="${esc(currentUser?.phone||"")}" readonly></div><div class="field">Delivery Address<input id="address" value="${esc(currentUser?.address||"")}"></div><div class="field">Payment Method<select id="payment"><option>Cash on Delivery (COD)</option><option>UPI</option><option>Credit / Debit Card</option><option>Net Banking</option></select></div><button id="checkoutBtn" type="button" style="width:100%">🛍️ Place Order (Live)</button>`;
+  `<div class="field" style="margin-top:12px">Delivery Distance (Max 20 KM) <select id="distKmSel">${Array.from({length:20},(_,i)=>i+1).map(k=>`<option value="${k}" ${selectedDistKm===k?"selected":""}>${k} KM — Delivery ${money(getDeliveryFeeForKm(k))}</option>`).join("")}</select></div><p style="margin-top:8px">Subtotal: <b>${money(sub)}</b> · Delivery (${selectedDistKm} KM): <b id="cartDelFee">${money(getDeliveryFeeForKm(selectedDistKm))}</b><br>Grand Total: <b id="cartGrandTot" style="color:#4f46e5;font-size:17px">${money(sub+getDeliveryFeeForKm(selectedDistKm))}</b></p><div class="field">Name<input id="buyer" value="${esc(currentUser?.name||"")}"></div><div class="field">Mobile<input id="mobile" value="${esc(currentUser?.phone||"")}" readonly></div><div class="field">Delivery Address<input id="address" value="${esc(currentUser?.address||"")}"></div><div class="field">Payment Method<select id="payment"><option>Cash on Delivery (COD)</option><option>UPI</option><option>Credit / Debit Card</option><option>Net Banking</option></select></div><button id="checkoutBtn" type="button" style="width:100%">🛍️ Place Order (Live)</button>`;
   $("cart").querySelectorAll("[data-minus]").forEach(b=>b.addEventListener("click",()=>changeQty(Number(b.dataset.minus),-1)));
   $("cart").querySelectorAll("[data-plus]").forEach(b=>b.addEventListener("click",()=>changeQty(Number(b.dataset.plus),1)));
   $("cart").querySelectorAll("[data-remove]").forEach(b=>b.addEventListener("click",()=>removeCart(Number(b.dataset.remove))));
+  $("distKmSel").addEventListener("change", (ev)=>{ selectedDistKm = Number(ev.target.value)||5; renderCart(); });
   $("checkoutBtn").addEventListener("click", checkout);
 }
 
@@ -539,7 +559,7 @@ async function checkout(){
     const method=$("payment").value;
     basket.forEach(x=>ps.find(p=>p.id===x.id).s-=x.q);
     const nowMs=Date.now(), orderId="ORD"+nowMs.toString().slice(-6)+Math.floor(10+Math.random()*89);
-    const newOrder={id:orderId,n,phone:ph,address:ad,subtotal:sub,deliveryFee:fee,t:sub+fee,deliveryStatus:"Order Placed",status:"Order Placed",payment:method,paymentStatus:"Pending",items,createdAt:new Date().toLocaleString("en-IN"),createdAtISO:new Date().toISOString(),createdAtMs:nowMs};
+    const newOrder={id:orderId,n,phone:ph,address:ad,subtotal:sub,deliveryKm:selectedDistKm,deliveryFee:getDeliveryFeeForKm(selectedDistKm),t:sub+getDeliveryFeeForKm(selectedDistKm),deliveryStatus:"Order Placed",status:"Order Placed",payment:method,paymentStatus:"Pending",items,createdAt:new Date().toLocaleString("en-IN"),createdAtISO:new Date().toISOString(),createdAtMs:nowMs};
     setSyncStatus(true,"Sending Order...");
     const r1=await fetch(CLOUD_URL+"/orders/"+orderId+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(newOrder)});
     await fetch(CLOUD_URL+"/products.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ps)});
@@ -605,32 +625,15 @@ function renderOrders(){
           ${upiId ? `<div style="font-size:12px;color:#334155;margin-top:5px">UPI ID: <b>${esc(upiId)}</b></div>` : `<div style="font-size:11px;color:#0f766e;margin-top:5px">Scan this QR code in PhonePe / GPay / Paytm & pay <b>₹${amt}</b></div>`}
           <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px">
             ${upiUri ? `<a href="${upiUri}" style="display:inline-block;padding:8px 14px;background:#0f766e;color:#fff;border-radius:8px;text-decoration:none;font-size:12px;font-weight:700">📱 Open UPI App & Pay</a>` : ""}
-            <button type="button" data-cust-paid="${esc(o.id)}" style="background:#16a34a;padding:8px 14px;font-size:12px;border-radius:8px">✅ I Have Paid</button>
           </div>
-          ${o.upiCustomerConfirmed ? `<div style="margin-top:6px;font-size:11px;color:#166534;font-weight:700">✓ Payment confirmation sent! Waiting for Delivery Partner to verify.</div>` : ""}
+          <div style="margin-top:6px;font-size:11px;color:#0f766e;font-weight:600">After paying, Delivery Partner will verify payment and mark your order Completed.</div>
         </div>`;
       })() : (!isPaid && o.deliveryStatus!=="Cancelled" ? `<div class="muted" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;padding:7px 10px;border-radius:8px;margin:6px 0;font-size:11px">Note: Order will be marked Completed once payment is confirmed (Cash / UPI / Online).</div>` : "")}
+      ${o.deliveryStatus==="Delivered" && isPaid ? `<div style="background:#dcfce7;border:1px solid #86efac;color:#166534;padding:8px 11px;border-radius:9px;margin:6px 0;font-size:12px;font-weight:700">✅ Payment Clear (${esc(o.paymentStatus)}) · Order Completed / Product Received!</div>` : ""}
       <button type="button" data-my-bill="${esc(o.id)}" style="padding:8px 12px;font-size:12px">Invoice / Print / PDF</button>
     </div>`;
   }).join("") || `<div class="card" style="text-align:center;color:#64748b">Your placed orders will appear here.</div>`;
   $("myOrders").querySelectorAll("[data-my-bill]").forEach(b=>b.addEventListener("click",()=>printBill(b.dataset.myBill)));
-  $("myOrders").querySelectorAll("[data-cust-paid]").forEach(b=>b.addEventListener("click", async ()=>{
-    const id = b.dataset.custPaid;
-    const ord = os.find(x=>String(x.id)===String(id));
-    if(!ord) return;
-    const updated = {...ord, upiCustomerConfirmed:true, upiConfirmedAt:new Date().toLocaleString("en-IN"), paymentStatus:"UPI Payment Claimed (Verify)"};
-    b.disabled = true; b.textContent = "Sending...";
-    try{
-      const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
-      if(res.ok){
-        const idx = os.findIndex(x=>String(x.id)===String(id));
-        if(idx !== -1) os[idx] = updated;
-        playAlertBeep();
-        showToast("✓ Payment confirmation sent to Delivery Partner & Admin!");
-        renderOrders();
-      }
-    }catch(e){ statusBox(false,"Error",e.message); b.disabled=false; b.textContent="✅ I Have Paid"; }
-  }));
 }
 
 function printBill(id){
@@ -676,16 +679,29 @@ $("custRestoreFile").addEventListener("change", async (ev)=>{
     ev.target.value=""; showToast("✓ Orders restored!"); await pullFromCloud();
   }catch(e){ statusBox(false,"Restore Failed",e.message); ev.target.value=""; }
 });
-$("custClearCompBtn").addEventListener("click", async ()=>{
-  const mineComp = os.filter(o=>o.phone===currentUser?.phone && o.deliveryStatus==="Delivered");
-  if(!mineComp.length) return showToast("No completed orders to delete.");
-  if(!confirm(`Delete all ${mineComp.length} of your Completed (Delivered) orders? Pending orders will remain safe.`)) return;
+$("custDelAll").addEventListener("change", (ev)=>{
+  const chk = ev.target.checked;
+  $("custDelComp").checked = chk; $("custDelCanc").checked = chk; $("custDelRet").checked = chk;
+});
+$("custClearHistBtn").addEventListener("click", async ()=>{
+  const delAll=$("custDelAll").checked, delComp=$("custDelComp").checked, delCanc=$("custDelCanc").checked, delRet=$("custDelRet").checked;
+  if(!delAll && !delComp && !delCanc && !delRet) return showToast("Please check at least one option to delete.");
+  const toDelete = os.filter(o=>{
+    if(o.phone!==currentUser?.phone) return false;
+    if(delAll) return true;
+    if(delComp && o.deliveryStatus==="Delivered") return true;
+    if(delCanc && o.deliveryStatus==="Cancelled") return true;
+    if(delRet && o.deliveryStatus==="Returned to Company") return true;
+    return false;
+  });
+  if(!toDelete.length) return showToast("No matching orders found.");
+  if(!confirm(`Delete ${toDelete.length} selected order(s) from your history? This is permanent.`)) return;
   try{
-    for(const o of mineComp){
-      await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"});
-    }
-    os = os.filter(o=>!(o.phone===currentUser?.phone && o.deliveryStatus==="Delivered"));
-    showToast(`✓ Deleted ${mineComp.length} completed orders.`);
+    for(const o of toDelete){ await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"}); }
+    const ids = new Set(toDelete.map(x=>String(x.id)));
+    os = os.filter(o=>!ids.has(String(o.id)));
+    $("custDelAll").checked=false; $("custDelComp").checked=false; $("custDelCanc").checked=false; $("custDelRet").checked=false;
+    showToast(`✓ Deleted ${toDelete.length} order(s).`);
     renderOrders();
   }catch(e){ statusBox(false,"Delete Failed",e.message); }
 });

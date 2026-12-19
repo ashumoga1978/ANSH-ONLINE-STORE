@@ -281,12 +281,11 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px
           <img id="admUpiQrPreview" src="" alt="UPI QR Preview" style="width:140px;height:140px;object-fit:contain;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:4px">
         </div>
       </div>
-      <div class="card">
-        <h3 style="margin-top:0">Delivery Fee</h3>
-        <div class="row">
-          <input id="feeInput" type="number" min="0" style="padding:10px;border:1px solid #cbd5e1;border-radius:9px;width:130px">
-          <button id="saveFeeBtn" type="button">Save Fee</button>
-        </div>
+      <div class="card" style="background:#eef2ff;border-color:#c7d2fe">
+        <h3 style="margin-top:0;color:#312e81">📏 KM-Wise Delivery Charges (Max 20 KM · Max ₹30)</h3>
+        <p class="muted" style="margin-top:0">Set your delivery charge slabs here once. They automatically apply to Customer checkout and Delivery Partner earnings.</p>
+        <div id="admSlabsWrap" style="display:grid;gap:8px;margin:10px 0"></div>
+        <button id="saveSlabsBtn" type="button" class="green">💾 Save KM-Wise Charges</button>
       </div>
       <div class="card">
         <h3 style="margin-top:0">Admin Login Credentials</h3>
@@ -307,9 +306,15 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px
         <button id="admRestoreBtn" type="button" class="secondary">♻️ Restore Data from File</button>
       </div>
       <div class="card" style="border-color:#fecaca;background:#fef2f2">
-        <h3 style="margin-top:0;color:#991b1b">🗑️ Delete Completed Orders History</h3>
-        <p class="muted" style="color:#7f1d1d;margin-top:0">Permanently deletes all <b>Delivered (Completed)</b> orders from Firebase. Pending, Packed, Out for Delivery, Returned, and Cancelled orders stay safe. Always take a backup first.</p>
-        <button id="admClearCompBtn" type="button" class="danger">🗑️ Delete All Completed Orders History</button>
+        <h3 style="margin-top:0;color:#991b1b">🗑️ All Order History Delete</h3>
+        <p class="muted" style="color:#7f1d1d;margin-top:0">Select which order histories you want to permanently delete from Firebase. Always take a backup first.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:12px;margin:10px 0;font-size:13px;font-weight:700;color:#7f1d1d">
+          <label style="cursor:pointer"><input type="checkbox" id="admDelAll"> All Orders</label>
+          <label style="cursor:pointer"><input type="checkbox" id="admDelComp"> Completed Orders</label>
+          <label style="cursor:pointer"><input type="checkbox" id="admDelCanc"> Cancelled Orders</label>
+          <label style="cursor:pointer"><input type="checkbox" id="admDelRet"> Returned Orders</label>
+        </div>
+        <button id="admClearHistBtn" type="button" class="danger">🗑️ Delete Selected Order History</button>
       </div>
     </div>
   </section>
@@ -405,6 +410,13 @@ let cats = read("cats", DEFAULT_CATS);
 let ps=[], os=[], customers=[], offers=[], dps=[], fee=40, loggedIn=false, promoIndex=0, hasShownPromo=false, activeOrderFilter='all';
 let creds = read("creds", {user:"admin", pass:"admin123"});
 let storeUpiId = read("store_upi_id", ""), storeUpiQrData = read("store_upi_qr_data", "");
+const DEFAULT_SLABS = [
+  {minKm:0, maxKm:5, fee:10},
+  {minKm:5, maxKm:10, fee:15},
+  {minKm:10, maxKm:15, fee:20},
+  {minKm:15, maxKm:20, fee:30}
+];
+let deliverySlabs = read("delivery_slabs", DEFAULT_SLABS);
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2200);}
 function setSync(ok,msg){$("syncDot").classList.toggle("offline",!ok);$("syncText").textContent=msg;}
@@ -458,6 +470,7 @@ async function pullAll(){
     if(setD && typeof setD==="object"){
       if(typeof setD.upiId==="string"){ storeUpiId = setD.upiId; write("store_upi_id", storeUpiId); }
       if(typeof setD.upiQrData==="string"){ storeUpiQrData = setD.upiQrData; write("store_upi_qr_data", storeUpiQrData); }
+      if(Array.isArray(setD.deliverySlabs) && setD.deliverySlabs.length){ deliverySlabs = setD.deliverySlabs; write("delivery_slabs", deliverySlabs); }
     }
     if(Array.isArray(catD) && catD.length) cats = catD;
     else if(catD && typeof catD==="object") cats = Object.values(catD);
@@ -553,7 +566,7 @@ function renderAll(){
   $("stCusts").textContent=customers.length;
   $("stProds").textContent=ps.length;
   $("stOffers").textContent=offers.filter(o=>o&&o.active!==false).length;
-  $("feeInput").value=fee;
+  renderAdmSlabs();
   renderOrders(); renderProducts(); renderDelivery(); renderOffers(); renderReports(); renderAdmUpiSettings();
 }
 
@@ -588,7 +601,7 @@ function renderOrders(){
         <b>Placed Date:</b> ${esc(o.createdAt||"—")}${o.deliveredAt ? ` · <b>Delivered Date:</b> ${esc(o.deliveredAt)}` : ""}<br>
         <b>Customer:</b> ${esc(o.n||"—")} · <b>Mobile:</b> ${esc(o.phone||"—")}<br>
         <b>Delivery Address:</b> ${esc(o.address||"—")}<br>
-        <b>Delivery Person:</b> ${esc(o.deliveryBoyName||"Not Assigned")} · <b>Boy Charge:</b> ${money(o.deliveryBoyCharge??o.deliveryFee??0)}${o.returnReason ? `<br><b style="color:#dc2626">Return Reason:</b> ${esc(o.returnReason)}` : ""}
+        <b>Delivery Person:</b> ${esc(o.deliveryBoyName||"Not Assigned")}${o.returnReason ? `<br><b style="color:#dc2626">Return Reason:</b> ${esc(o.returnReason)}` : ""}
       </div>
       <table style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;overflow:hidden;margin:6px 0">
         <thead><tr style="background:#f1f5f9"><th>Product</th><th>Qty</th><th>Rate</th><th style="text-align:right">Amount</th></tr></thead>
@@ -607,7 +620,6 @@ function renderOrders(){
             <option value="">${isOFD?"Select Delivery Boy *":"Assign at Out for Delivery"}</option>
             ${dps.map(d=>`<option value="${esc(d.id)}" ${String(o.deliveryBoyId||"")===String(d.id)?"selected":""}>${esc(d.name)} (${esc(d.phone)})</option>`).join("")}
           </select>
-          <input data-ord-charge="${esc(o.id)}" ${isOFD?"":"disabled"} type="number" min="0" value="${esc(o.deliveryBoyCharge??o.deliveryFee??0)}" placeholder="Charge ₹" style="width:90px;padding:6px;border-radius:8px;border:1px solid #cbd5e1" title="Delivery charge payable to delivery person">
         </div>
         <button class="secondary" type="button" data-ord-save="${esc(o.id)}" style="padding:7px 12px;font-size:12px">💾 Save Status</button>
       </div>
@@ -625,18 +637,16 @@ function renderOrders(){
       const isOFD = sel.value === "Out for Delivery";
       const wrap = $("ordersList").querySelector(`[data-ofd-wrap="${id}"]`);
       const boySel = $("ordersList").querySelector(`[data-ord-boy="${id}"]`);
-      const chgInp = $("ordersList").querySelector(`[data-ord-charge="${id}"]`);
-      if(wrap){
+            if(wrap){
         wrap.style.border = isOFD ? "2px solid #2563eb" : "1px dashed #cbd5e1";
         wrap.style.background = isOFD ? "#eff6ff" : "#f1f5f9";
         wrap.style.opacity = isOFD ? "1" : "0.5";
       }
       if(boySel){ boySel.disabled = !isOFD; if(isOFD && boySel.options[0]) boySel.options[0].textContent = "Select Delivery Boy *"; }
-      if(chgInp){ chgInp.disabled = !isOFD; }
-    });
+          });
   });
 
-  $("ordersList").querySelectorAll("[data-ord-boy],[data-ord-charge]").forEach(el=>{
+  $("ordersList").querySelectorAll("[data-ord-boy]").forEach(el=>{
     el.addEventListener("focus", ()=>{ isEditingOrder = true; });
     el.addEventListener("blur", ()=>{ setTimeout(()=>{ isEditingOrder = false; }, 1200); });
   });
@@ -647,13 +657,13 @@ function renderOrders(){
       const id = btn.dataset.ordSave;
       const st = $("ordersList").querySelector(`[data-ord-status="${id}"]`).value;
       const boyId = $("ordersList").querySelector(`[data-ord-boy="${id}"]`).value;
-      const charge = Number($("ordersList").querySelector(`[data-ord-charge="${id}"]`).value) || 0;
       if(st === "Out for Delivery" && !boyId){
         alert("Please select a Delivery Person before setting status to Out for Delivery.");
         return;
       }
       const ord = os.find(x=>String(x.id)===String(id));
       if(!ord) return;
+      const charge = Number(ord.deliveryFee || 0);
       const boy = dps.find(d=>String(d.id)===String(boyId));
       const updated = {
         ...ord,
@@ -1068,11 +1078,7 @@ function renderReports(){
   $("reportGrid").querySelectorAll("[data-pdf]").forEach(b=>b.addEventListener("click",()=>downloadPDF(b.dataset.pdf)));
 }
 
-$("saveFeeBtn").addEventListener("click",async()=>{
-  fee=Number($("feeInput").value)||0;
-  await fetch(CLOUD_URL+"/fee.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(fee)});
-  toast("✓ Delivery fee saved!");
-});
+
 $("saveCredsBtn").addEventListener("click",()=>{
   const u=$("newAdminUser").value.trim(), p=$("newAdminPass").value.trim();
   if(!u||!p) return toast("Enter both username and password.");
@@ -1142,21 +1148,70 @@ $("admRestoreBtn").addEventListener("click", async ()=>{
   }
 });
 
-$("admClearCompBtn").addEventListener("click", async ()=>{
-  const comp = os.filter(o => o.deliveryStatus === "Delivered");
-  if(!comp.length) return toast("No completed orders to delete.");
-  if(!confirm(`Are you sure you want to delete all ${comp.length} Completed (Delivered) orders? Pending orders will NOT be deleted.`)) return;
-  if(!confirm("Final Confirmation: This action is permanent. Proceed to delete Completed Orders History?")) return;
+function renderAdmSlabs(){
+  const w = $("admSlabsWrap");
+  if(!w || isAnyDropdownActive("admSlabsWrap")) return;
+  w.innerHTML = deliverySlabs.map((s,i)=>`
+    <div class="row" style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:8px">
+      <span style="font-size:12px;font-weight:700;min-width:54px">Slab ${i+1}:</span>
+      <label style="font-size:12px">Min KM <input data-slab-min="${i}" type="number" min="0" max="20" value="${s.minKm}" style="width:65px;padding:5px;border:1px solid #cbd5e1;border-radius:7px"></label>
+      <label style="font-size:12px">Max KM <input data-slab-max="${i}" type="number" min="1" max="20" value="${s.maxKm}" style="width:65px;padding:5px;border:1px solid #cbd5e1;border-radius:7px"></label>
+      <label style="font-size:12px">Charge ₹ (Max 30) <input data-slab-fee="${i}" type="number" min="0" max="30" value="${s.fee}" style="width:70px;padding:5px;border:1px solid #cbd5e1;border-radius:7px"></label>
+    </div>
+  `).join("");
+}
+
+$("saveSlabsBtn").addEventListener("click", async ()=>{
+  const next = deliverySlabs.map((_,i)=>{
+    let minKm = Math.max(0, Math.min(20, Number($("admSlabsWrap").querySelector(`[data-slab-min="${i}"]`).value)||0));
+    let maxKm = Math.max(1, Math.min(20, Number($("admSlabsWrap").querySelector(`[data-slab-max="${i}"]`).value)||20));
+    let f = Math.max(0, Math.min(30, Number($("admSlabsWrap").querySelector(`[data-slab-fee="${i}"]`).value)||0));
+    if(maxKm < minKm) maxKm = minKm;
+    return {minKm, maxKm, fee:f};
+  });
+  deliverySlabs = next;
+  write("delivery_slabs", deliverySlabs);
   try{
-    for(const o of comp){
+    await fetch(CLOUD_URL+"/settings/deliverySlabs.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(deliverySlabs)});
+    toast("✓ KM-wise delivery charges saved & synced!");
+  }catch(e){ toast("Saved locally; cloud sync failed."); }
+  renderAdmSlabs();
+});
+
+$("admDelAll").addEventListener("change", (ev)=>{
+  const chk = ev.target.checked;
+  $("admDelComp").checked = chk;
+  $("admDelCanc").checked = chk;
+  $("admDelRet").checked = chk;
+});
+
+$("admClearHistBtn").addEventListener("click", async ()=>{
+  const delAll = $("admDelAll").checked;
+  const delComp = $("admDelComp").checked;
+  const delCanc = $("admDelCanc").checked;
+  const delRet = $("admDelRet").checked;
+  if(!delAll && !delComp && !delCanc && !delRet) return toast("Please check at least one option to delete.");
+  const toDelete = os.filter(o=>{
+    if(delAll) return true;
+    if(delComp && o.deliveryStatus==="Delivered") return true;
+    if(delCanc && o.deliveryStatus==="Cancelled") return true;
+    if(delRet && o.deliveryStatus==="Returned to Company") return true;
+    return false;
+  });
+  if(!toDelete.length) return toast("No matching orders found to delete.");
+  const labels = [delAll?"All Orders":"", delComp?"Completed":"", delCanc?"Cancelled":"", delRet?"Returned":""].filter(Boolean).join(", ");
+  if(!confirm(`Are you sure you want to delete ${toDelete.length} order(s) from: ${labels}?`)) return;
+  if(!confirm("Final Confirmation: This action is permanent. Proceed?")) return;
+  try{
+    for(const o of toDelete){
       await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"});
     }
-    os = os.filter(o => o.deliveryStatus !== "Delivered");
-    toast(`✓ Deleted ${comp.length} completed orders.`);
+    const delIds = new Set(toDelete.map(x=>String(x.id)));
+    os = os.filter(o=>!delIds.has(String(o.id)));
+    $("admDelAll").checked = false; $("admDelComp").checked = false; $("admDelCanc").checked = false; $("admDelRet").checked = false;
+    toast(`✓ Deleted ${toDelete.length} order(s)!`);
     renderAll();
-  }catch(e){
-    alert("Failed to delete completed orders: " + e.message);
-  }
+  }catch(e){ alert("Failed to delete orders: " + e.message); }
 });
 
 
