@@ -1347,6 +1347,22 @@ async function pullOrdersFast(){
 }
 setInterval(pullOrdersFast, 1500);
 
+// Connect immediately on page open (even before login)
+window.addEventListener("error", function(ev){
+  const el = document.getElementById("loginErr");
+  if(el && !loggedIn) el.textContent = "App Error: " + (ev.message || "Unknown");
+});
+(async function initialConnect(){
+  try{
+    const r = await fetch(CLOUD_URL + "/fee.json?t=" + Date.now());
+    if(r.ok) setSync(true, "Live Connected ✓");
+    else setSync(false, "Cloud Error (" + r.status + ")");
+  }catch(e){
+    setSync(false, "Reconnecting...");
+  }
+  pullAll();
+})();
+
 </script>
 </body>
 </html>
