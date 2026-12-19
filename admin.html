@@ -1269,6 +1269,50 @@ $("admClearQrBtn").addEventListener("click", async ()=>{
   }catch(e){}
 });
 
+
+/* ULTRA-FAST ORDERS-ONLY LIVE POLL (1.5s) */
+async function pullOrdersFast(){
+  if(!loggedIn) return;
+  try{
+    const oR = await fetch(CLOUD_URL+"/orders.json?t="+Date.now());
+    if(!oR.ok) return;
+    const oD = await oR.json();
+    const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
+    const nowT = Date.now();
+    os = freshOs.map(fo => {
+      const localSaveAt = recentOrderSaves[fo.id] || 0;
+      if(nowT - localSaveAt < 7000){
+        const localOrd = os.find(x => String(x.id)===String(fo.id));
+        if(localOrd) return localOrd;
+      }
+      return fo;
+    }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
+    if(prevAdminOrderCount !== null && os.length > prevAdminOrderCount){
+      playAlertBeep();
+      toast("🔔 New Order Received!");
+    }
+    prevAdminOrderCount = os.length;
+    if(!isEditingOrder && !isAnyDropdownActive('ordersList')){
+      const compCount = os.filter(o=>o.deliveryStatus==="Delivered").length;
+      const cancCount = os.filter(o=>o.deliveryStatus==="Cancelled").length;
+      const retCount = os.filter(o=>o.deliveryStatus==="Returned to Company").length;
+      const pendCount = os.filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus)).length;
+      if($("stOrders")) $("stOrders").textContent=os.length;
+      if($("stCompleted")) $("stCompleted").textContent=compCount;
+      if($("stPending")) $("stPending").textContent=pendCount;
+      if($("stCancelled")) $("stCancelled").textContent=cancCount;
+      if($("stReturned")) $("stReturned").textContent=retCount;
+      if($("cntAll")) $("cntAll").textContent=os.length;
+      if($("cntComp")) $("cntComp").textContent=compCount;
+      if($("cntPend")) $("cntPend").textContent=pendCount;
+      if($("cntCanc")) $("cntCanc").textContent=cancCount;
+      if($("cntRet")) $("cntRet").textContent=retCount;
+      renderOrders();
+    }
+  }catch(e){}
+}
+setInterval(pullOrdersFast, 1500);
+
 </script>
 </body>
 </html>

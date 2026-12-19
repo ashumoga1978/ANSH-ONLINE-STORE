@@ -345,7 +345,7 @@ async function pullFromCloud(){
     const nowT = Date.now();
     const mergedMap = {};
     freshOs.forEach(o=>{ mergedMap[o.id]=o; });
-    os.forEach(lo=>{ if(nowT-(recentCustOrderIds[lo.id]||0)<7000 && !mergedMap[lo.id]) mergedMap[lo.id]=lo; });
+    os.forEach(lo=>{ if(nowT-(recentCustOrderIds[lo.id]||0)<20000 && !mergedMap[lo.id]) mergedMap[lo.id]=lo; });
     os = Object.values(mergedMap).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
     if(typeof fData==="number") fee=fData;
     offers = offData && typeof offData==="object" ? Object.values(offData).filter(x=>x && x.active!==false) : [];
@@ -369,7 +369,7 @@ async function pullFromCloud(){
     setSyncStatus(true,"Live Connected ✓");
   }catch(e){setSyncStatus(false,"Reconnecting...");}
 }
-setInterval(pullFromCloud,3000);
+setInterval(pullFromCloud,2500);
 
 /* SMOOTH RIGHT-TO-LEFT SLIDING PROMOTION CAROUSEL (3.5 SEC PAUSE) */
 function renderPromoContent(pick){
@@ -584,6 +584,7 @@ function checkout(){
   write("products", ps);
   updateCartBadge();
   switchView("orders");
+  renderOrders();
   playAlertBeep();
   showToast(`✓ Order #${orderId} Placed!`);
   statusBox(true, "Order Placed Successfully!", `Your Order #${orderId} (${money(newOrder.t)}) has been placed. You can track it live in My Orders.`);
