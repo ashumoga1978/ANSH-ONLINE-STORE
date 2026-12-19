@@ -391,6 +391,7 @@ function playAlertBeep(){
 
 
 let recentOrderSaves = {}; // {orderId: timestampMs}
+let orderDrafts = {}; // {orderId: {status, boyId}} — preserves user's dropdown selections across live syncs!
 let recentProductSaveAt = 0;
 let isEditingOrder = false;
 
@@ -482,7 +483,7 @@ async function pullAll(){
     const nowT = Date.now();
     os = freshOs.map(fo => {
       const localSaveAt = recentOrderSaves[fo.id] || 0;
-      if(nowT - localSaveAt < 7000){
+      if(nowT - localSaveAt < 15000){
         const localOrd = os.find(x => String(x.id)===String(fo.id));
         if(localOrd) return localOrd;
       }
@@ -579,8 +580,11 @@ function renderOrders(){
   else if(activeOrderFilter==="returned") filtered = os.filter(o=>o.deliveryStatus==="Returned to Company");
 
   $("ordersList").innerHTML = filtered.map(o=>{
-    const curSt = o.deliveryStatus || "Order Placed";
-    const isFinal = ["Delivered","Returned to Company","Cancelled"].includes(curSt);
+    const draft = orderDrafts[o.id];
+    const origSt = o.deliveryStatus || "Order Placed";
+    const curSt = (draft && draft.status) ? draft.status : origSt;
+    const curBoyId = (draft && typeof draft.boyId === "string") ? draft.boyId : String(o.deliveryBoyId || "");
+    const isFinal = ["Delivered","Returned to Company","Cancelled"].includes(origSt);
     const isOFD = curSt === "Out for Delivery";
     const paySt = o.paymentStatus || "Pending";
     const isPaid = String(paySt).toLowerCase().startsWith("paid");
@@ -618,10 +622,10 @@ function renderOrders(){
         <div data-ofd-wrap="${esc(o.id)}" class="row" style="gap:6px;padding:4px 8px;border-radius:8px;border:${isOFD?"2px solid #2563eb":"1px dashed #cbd5e1"};background:${isOFD?"#eff6ff":"#f1f5f9"};opacity:${isOFD?"1":"0.5"}">
           <select data-ord-boy="${esc(o.id)}" ${isOFD?"":"disabled"} style="padding:6px;border-radius:8px;border:1px solid #cbd5e1" title="Assign Delivery Person (Enabled only on Out for Delivery)">
             <option value="">${isOFD?"Select Delivery Boy *":"Assign at Out for Delivery"}</option>
-            ${dps.map(d=>`<option value="${esc(d.id)}" ${String(o.deliveryBoyId||"")===String(d.id)?"selected":""}>${esc(d.name)} (${esc(d.phone)})</option>`).join("")}
+            ${dps.map(d=>`<option value="${esc(d.id)}" ${String(curBoyId)===String(d.id)?"selected":""}>${esc(d.name)} (${esc(d.phone)})</option>`).join("")}
           </select>
         </div>
-        <button class="secondary" type="button" data-ord-save="${esc(o.id)}" style="padding:7px 12px;font-size:12px">💾 Save Status</button>
+        <button class="${draft?"green":"secondary"}" type="button" data-ord-save="${esc(o.id)}" style="padding:7px 12px;font-size:12px">💾 ${draft?"Save Changes Now":"Save Status"}</button>
       </div>
       <div class="muted" style="font-size:11px;margin-top:4px">Payment collection is managed by the Delivery Partner in the Delivery App.</div>
       ` : `<div class="muted" style="font-size:11px;margin-top:4px">Order is finalized (${esc(curSt)}). Payment Status: <b>${esc(paySt)}</b>.</div>`}
@@ -631,24 +635,49 @@ function renderOrders(){
   // Dynamically highlight Delivery Boy assignment when Admin switches dropdown to "Out for Delivery"
   $("ordersList").querySelectorAll("[data-ord-status]").forEach(sel=>{
     sel.addEventListener("focus", ()=>{ isEditingOrder = true; });
-    sel.addEventListener("blur", ()=>{ setTimeout(()=>{ isEditingOrder = false; }, 1200); });
+    sel.addEventListener("blur", ()=>{ setTimeout(()=>{ isEditingOrder = false; }, 800); });
     sel.addEventListener("change", ()=>{
       const id = sel.dataset.ordStatus;
+      const boySel = $("ordersList").querySelector(`[data-ord-boy="${id}"]`);
+      orderDrafts[id] = {
+        status: sel.value,
+        boyId: boySel ? boySel.value : ""
+      };
       const isOFD = sel.value === "Out for Delivery";
       const wrap = $("ordersList").querySelector(`[data-ofd-wrap="${id}"]`);
-      const boySel = $("ordersList").querySelector(`[data-ord-boy="${id}"]`);
-            if(wrap){
+      const saveBtn = $("ordersList").querySelector(`[data-ord-save="${id}"]`);
+      if(wrap){
         wrap.style.border = isOFD ? "2px solid #2563eb" : "1px dashed #cbd5e1";
         wrap.style.background = isOFD ? "#eff6ff" : "#f1f5f9";
         wrap.style.opacity = isOFD ? "1" : "0.5";
       }
-      if(boySel){ boySel.disabled = !isOFD; if(isOFD && boySel.options[0]) boySel.options[0].textContent = "Select Delivery Boy *"; }
-          });
+      if(boySel){
+        boySel.disabled = !isOFD;
+        if(isOFD && boySel.options[0]) boySel.options[0].textContent = "Select Delivery Boy *";
+      }
+      if(saveBtn){
+        saveBtn.className = "green";
+        saveBtn.textContent = "💾 Save Changes Now";
+      }
+    });
   });
 
   $("ordersList").querySelectorAll("[data-ord-boy]").forEach(el=>{
     el.addEventListener("focus", ()=>{ isEditingOrder = true; });
-    el.addEventListener("blur", ()=>{ setTimeout(()=>{ isEditingOrder = false; }, 1200); });
+    el.addEventListener("blur", ()=>{ setTimeout(()=>{ isEditingOrder = false; }, 800); });
+    el.addEventListener("change", ()=>{
+      const id = el.dataset.ordBoy;
+      const stSel = $("ordersList").querySelector(`[data-ord-status="${id}"]`);
+      orderDrafts[id] = {
+        status: stSel ? stSel.value : "Out for Delivery",
+        boyId: el.value
+      };
+      const saveBtn = $("ordersList").querySelector(`[data-ord-save="${id}"]`);
+      if(saveBtn){
+        saveBtn.className = "green";
+        saveBtn.textContent = "💾 Save Changes Now";
+      }
+    });
   });
 
   $("ordersList").querySelectorAll("[data-ord-save]").forEach(btn=>{
@@ -683,6 +712,7 @@ function renderOrders(){
         const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
         if(!res.ok) throw new Error("HTTP "+res.status);
         // Lock local copy so background sync doesn't revert it
+        delete orderDrafts[id];
         recentOrderSaves[id] = Date.now();
         const idx = os.findIndex(x=>String(x.id)===String(id));
         if(idx !== -1) os[idx] = updated;
@@ -1285,7 +1315,7 @@ async function pullOrdersFast(){
     const nowT = Date.now();
     os = freshOs.map(fo => {
       const localSaveAt = recentOrderSaves[fo.id] || 0;
-      if(nowT - localSaveAt < 7000){
+      if(nowT - localSaveAt < 15000){
         const localOrd = os.find(x => String(x.id)===String(fo.id));
         if(localOrd) return localOrd;
       }
@@ -1296,7 +1326,7 @@ async function pullOrdersFast(){
       toast("🔔 New Order Received!");
     }
     prevAdminOrderCount = os.length;
-    if(!isEditingOrder && !isAnyDropdownActive('ordersList')){
+    if(!isEditingOrder && !isAnyDropdownActive('ordersList') && Object.keys(orderDrafts).length === 0){
       const compCount = os.filter(o=>o.deliveryStatus==="Delivered").length;
       const cancCount = os.filter(o=>o.deliveryStatus==="Cancelled").length;
       const retCount = os.filter(o=>o.deliveryStatus==="Returned to Company").length;
