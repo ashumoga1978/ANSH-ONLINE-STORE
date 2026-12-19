@@ -368,7 +368,20 @@ document.querySelectorAll(".stat-box[data-filter]").forEach(box=>{
 });
 
 function getMyOrders(){
-  return os.filter(o => String(o.deliveryBoyId||"")===String(currentBoy.id) || String(o.deliveryBoyPhone||"")===String(currentBoy.phone));
+  if(!currentBoy) return [];
+  const myId = String(currentBoy.id || "").trim();
+  const myPh = cleanPhone10(currentBoy.phone || "");
+  const myName = String(currentBoy.name || "").trim().toLowerCase();
+  return os.filter(o => {
+    if(!o) return false;
+    const oId = String(o.deliveryBoyId || "").trim();
+    const oPh = cleanPhone10(o.deliveryBoyPhone || "");
+    const oName = String(o.deliveryBoyName || "").trim().toLowerCase();
+    if(myId && oId && oId === myId) return true;
+    if(myPh && oPh && oPh === myPh) return true;
+    if(myName && oName && oName === myName) return true;
+    return false;
+  });
 }
 
 function renderDashboard(){
@@ -467,7 +480,7 @@ function renderDashboard(){
         </div>
       ` : ""}
     </div>`;
-  }).join("") || `<div class="card" style="text-align:center;color:#64748b">No orders in this section right now.</div>`;
+  }).join("") || `<div class="card" style="text-align:center;color:#64748b">No orders in this section right now.<div style="font-size:11px;margin-top:6px;color:#94a3b8">Total live orders in store: ${os.length}. Make sure Admin sets Order Status to <b>Out for Delivery</b>, selects <b>${esc(currentBoy?.name||"you")}</b>, and clicks <b>Save Status</b>.</div></div>`;
 
   // Populate UPI QR box for any order currently set to Paid (UPI)
   list.forEach(o=>{

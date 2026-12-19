@@ -664,14 +664,18 @@ function renderOrders(){
       const ord = os.find(x=>String(x.id)===String(id));
       if(!ord) return;
       const charge = Number(ord.deliveryFee || 0);
-      const boy = dps.find(d=>String(d.id)===String(boyId));
+      const boySelEl = $("ordersList").querySelector(`[data-ord-boy="${id}"]`);
+      const boy = dps.find(d=>String(d.id).trim()===String(boyId).trim());
+      const selOptText = boySelEl && boySelEl.selectedIndex >= 0 ? boySelEl.options[boySelEl.selectedIndex].text : "";
+      const fallbackPhone = (selOptText.match(/\d{10}/) || [""])[0];
+      const fallbackName = selOptText.split("(")[0].trim();
       const updated = {
         ...ord,
         deliveryStatus: st,
         status: st,
-        deliveryBoyId: st==="Out for Delivery" ? (boyId||"") : (ord.deliveryBoyId||""),
-        deliveryBoyName: st==="Out for Delivery" && boy ? boy.name : (ord.deliveryBoyName||""),
-        deliveryBoyPhone: st==="Out for Delivery" && boy ? boy.phone : (ord.deliveryBoyPhone||""),
+        deliveryBoyId: st==="Out for Delivery" ? String(boyId||"").trim() : (ord.deliveryBoyId||""),
+        deliveryBoyName: st==="Out for Delivery" ? (boy ? boy.name : fallbackName) : (ord.deliveryBoyName||""),
+        deliveryBoyPhone: st==="Out for Delivery" ? (boy ? boy.phone : fallbackPhone) : (ord.deliveryBoyPhone||""),
         deliveryBoyCharge: st==="Out for Delivery" ? charge : (ord.deliveryBoyCharge??ord.deliveryFee??0)
       };
       btn.disabled = true; btn.textContent = "Saving...";
