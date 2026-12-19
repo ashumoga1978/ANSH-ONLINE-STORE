@@ -265,6 +265,22 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px
 
     <!-- SETTINGS TAB -->
     <div id="tab-settings" class="hidden">
+      <div class="card" style="background:#f0fdfa;border-color:#99f6e4">
+        <h3 style="margin-top:0;color:#0f766e">📲 Store UPI ID & QR Code (Payment Settings)</h3>
+        <p class="muted" style="margin-top:0">Set your store UPI ID and upload your PhonePe / GPay / Paytm QR code once here. It will automatically sync to both the <b>Delivery Partner App</b> and the <b>Customer App</b>.</p>
+        <div class="row" style="margin-bottom:8px">
+          <input id="admUpiInput" placeholder="e.g. 98xxxxxxxx@ybl or name@okicici (optional)" style="flex:1;min-width:200px;padding:10px;border:1px solid #5eead4;border-radius:9px">
+          <button id="admSaveUpiBtn" type="button" class="green">💾 Save UPI ID</button>
+        </div>
+        <div class="row" style="margin-top:8px">
+          <label class="secondary" style="padding:8px 14px;border-radius:9px;cursor:pointer;display:inline-block;font-weight:700;font-size:13px">🖼️ Upload UPI QR Pic (.jpg / .png) <input id="admUpiQrFile" type="file" accept="image/*" style="display:none"></label>
+          <button id="admClearQrBtn" type="button" class="danger" style="padding:8px 12px;font-size:12px">Clear QR</button>
+          <span id="admUpiQrStatus" class="muted">Using <b>upi-qr.jpg</b> by default.</span>
+        </div>
+        <div id="admUpiQrPreviewWrap" class="hidden" style="margin-top:10px">
+          <img id="admUpiQrPreview" src="" alt="UPI QR Preview" style="width:140px;height:140px;object-fit:contain;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:4px">
+        </div>
+      </div>
       <div class="card">
         <h3 style="margin-top:0">Delivery Fee</h3>
         <div class="row">
@@ -388,6 +404,7 @@ const DEFAULT_CATS = [
 let cats = read("cats", DEFAULT_CATS);
 let ps=[], os=[], customers=[], offers=[], dps=[], fee=40, loggedIn=false, promoIndex=0, hasShownPromo=false, activeOrderFilter='all';
 let creds = read("creds", {user:"admin", pass:"admin123"});
+let storeUpiId = read("store_upi_id", ""), storeUpiQrData = read("store_upi_qr_data", "");
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2200);}
 function setSync(ok,msg){$("syncDot").classList.toggle("offline",!ok);$("syncText").textContent=msg;}
@@ -426,17 +443,22 @@ setInterval(()=>{if(loggedIn)slideNextPromo();},4000);
 /* CLOUD SYNC */
 async function pullAll(){
   try{
-    const [pR,oR,fR,offR,cR,dpR,catR] = await Promise.all([
+    const [pR,oR,fR,offR,cR,dpR,catR,setR] = await Promise.all([
       fetch(CLOUD_URL+"/products.json?t="+Date.now()),
       fetch(CLOUD_URL+"/orders.json?t="+Date.now()),
       fetch(CLOUD_URL+"/fee.json?t="+Date.now()),
       fetch(CLOUD_URL+"/offers.json?t="+Date.now()),
       fetch(CLOUD_URL+"/customers.json?t="+Date.now()),
       fetch(CLOUD_URL+"/delivery_persons.json?t="+Date.now()),
-      fetch(CLOUD_URL+"/categories.json?t="+Date.now())
+      fetch(CLOUD_URL+"/categories.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/settings.json?t="+Date.now())
     ]);
     if(!pR.ok){setSync(false,"Cloud Error ("+pR.status+")");return;}
-    const pD=await pR.json(), oD=await oR.json(), fD=await fR.json(), offD=await offR.json(), cD=await cR.json(), dpD=await dpR.json(), catD=await catR.json();
+    const pD=await pR.json(), oD=await oR.json(), fD=await fR.json(), offD=await offR.json(), cD=await cR.json(), dpD=await dpR.json(), catD=await catR.json(), setD=await setR.json();
+    if(setD && typeof setD==="object"){
+      if(typeof setD.upiId==="string"){ storeUpiId = setD.upiId; write("store_upi_id", storeUpiId); }
+      if(typeof setD.upiQrData==="string"){ storeUpiQrData = setD.upiQrData; write("store_upi_qr_data", storeUpiQrData); }
+    }
     if(Array.isArray(catD) && catD.length) cats = catD;
     else if(catD && typeof catD==="object") cats = Object.values(catD);
     write("cats", cats);
@@ -532,7 +554,7 @@ function renderAll(){
   $("stProds").textContent=ps.length;
   $("stOffers").textContent=offers.filter(o=>o&&o.active!==false).length;
   $("feeInput").value=fee;
-  renderOrders(); renderProducts(); renderDelivery(); renderOffers(); renderReports();
+  renderOrders(); renderProducts(); renderDelivery(); renderOffers(); renderReports(); renderAdmUpiSettings();
 }
 
 function renderOrders(){
@@ -1135,6 +1157,61 @@ $("admClearCompBtn").addEventListener("click", async ()=>{
   }catch(e){
     alert("Failed to delete completed orders: " + e.message);
   }
+});
+
+
+/* ADMIN UPI ID & QR CODE SETTINGS */
+function renderAdmUpiSettings(){
+  if($("admUpiInput") && document.activeElement !== $("admUpiInput")) $("admUpiInput").value = storeUpiId;
+  if($("admUpiQrStatus")){
+    $("admUpiQrStatus").innerHTML = storeUpiQrData ? "✓ Custom QR image saved & synced live." : "Using <b>upi-qr.jpg</b> by default.";
+  }
+  if($("admUpiQrPreviewWrap") && $("admUpiQrPreview")){
+    if(storeUpiQrData){
+      $("admUpiQrPreview").src = storeUpiQrData;
+      $("admUpiQrPreviewWrap").classList.remove("hidden");
+    } else {
+      $("admUpiQrPreviewWrap").classList.add("hidden");
+    }
+  }
+}
+
+$("admSaveUpiBtn").addEventListener("click", async ()=>{
+  storeUpiId = String($("admUpiInput").value || "").trim();
+  write("store_upi_id", storeUpiId);
+  try{
+    await fetch(CLOUD_URL+"/settings/upiId.json", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(storeUpiId)});
+    toast(storeUpiId ? `✓ UPI ID saved & synced live: ${storeUpiId}` : "UPI ID cleared.");
+  }catch(e){ toast("Saved locally; cloud sync failed."); }
+  renderAdmUpiSettings();
+});
+
+$("admUpiQrFile").addEventListener("change", (ev)=>{
+  const file = ev.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = async ()=>{
+    storeUpiQrData = reader.result;
+    write("store_upi_qr_data", storeUpiQrData);
+    renderAdmUpiSettings();
+    try{
+      await fetch(CLOUD_URL+"/settings/upiQrData.json", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(storeUpiQrData)});
+      toast("✓ UPI QR Pic uploaded & synced to Delivery + Customer Apps!");
+    }catch(e){ toast("Upload saved locally; cloud sync failed."); }
+    ev.target.value = "";
+  };
+  reader.readAsDataURL(file);
+});
+
+$("admClearQrBtn").addEventListener("click", async ()=>{
+  if(!confirm("Clear the uploaded custom QR image?")) return;
+  storeUpiQrData = "";
+  write("store_upi_qr_data", "");
+  renderAdmUpiSettings();
+  try{
+    await fetch(CLOUD_URL+"/settings/upiQrData.json", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify("")});
+    toast("✓ Custom QR image cleared (using upi-qr.jpg).");
+  }catch(e){}
 });
 
 </script>

@@ -102,19 +102,6 @@ th,td{text-align:left;padding:7px;border-bottom:1px solid #e2e8f0;font-size:12px
       <div class="stat-box" data-filter="all"><div class="muted">All Assigned</div><div id="stAll" class="stat-num">0</div></div>
     </div>
 
-    <div class="card" style="background:#f0fdfa;border-color:#99f6e4;padding:11px 14px">
-      <div style="font-size:12px;font-weight:700;color:#0f766e;margin-bottom:6px">📲 Store UPI ID for QR Code (Auto Exact Amount)</div>
-      <div class="row">
-        <input id="storeUpiInput" placeholder="e.g. 98xxxxxxxx@ybl or name@okicici (optional)" style="flex:1;min-width:180px;padding:7px 10px;border:1px solid #5eead4;border-radius:8px;font-size:13px">
-        <button id="saveUpiBtn" type="button" style="padding:7px 12px;font-size:12px">💾 Save UPI ID</button>
-      </div>
-      <div class="row" style="margin-top:6px">
-        <label class="secondary" style="padding:6px 11px;font-size:12px;border-radius:8px;cursor:pointer;display:inline-block">🖼️ Upload UPI QR Pic (.jpg / .png) <input id="upiQrFile" type="file" accept="image/*" style="display:none"></label>
-        <span id="upiQrStatus" class="muted" style="font-size:11px">Using <b>upi-qr.jpg</b> by default.</span>
-      </div>
-      <div class="muted" style="font-size:11px;margin-top:4px">Upload your PhonePe / GPay QR photo once — it will be sent straight to the Customer App when you click <b>Send QR Pic to Customer App</b>.</div>
-    </div>
-
     <div class="card" style="background:#fffbeb;border-color:#fcd34d;padding:11px 14px">
       <div style="font-size:12px;color:#92400e">
         <b>Cash to Deposit in Company:</b> <b id="cashToDeposit" style="font-size:15px">₹0</b>
@@ -200,12 +187,17 @@ $("modalClose").addEventListener("click",()=>$("modalBg").classList.add("hidden"
 
 async function pullCloud(){
   try{
-    const [dpR, oR] = await Promise.all([
+    const [dpR, oR, setR] = await Promise.all([
       fetch(CLOUD_URL+"/delivery_persons.json?t="+Date.now()),
-      fetch(CLOUD_URL+"/orders.json?t="+Date.now())
+      fetch(CLOUD_URL+"/orders.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/settings.json?t="+Date.now())
     ]);
     if(!dpR.ok){setSync(false,"Cloud Error ("+dpR.status+")");return;}
-    const dpD=await dpR.json(), oD=await oR.json();
+    const dpD=await dpR.json(), oD=await oR.json(), setD=await setR.json();
+    if(setD && typeof setD==="object"){
+      if(typeof setD.upiId==="string"){ storeUpiId = setD.upiId; write("store_upi_id", storeUpiId); }
+      if(typeof setD.upiQrData==="string"){ storeUpiQrData = setD.upiQrData; write("store_upi_qr_data", storeUpiQrData); }
+    }
     dps = dpD && typeof dpD==="object" ? Object.values(dpD) : [];
     const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
     const nowT = Date.now();
@@ -325,37 +317,7 @@ function updateUpiQrBox(orderId, amount){
   }
 }
 
-if($("storeUpiInput")) $("storeUpiInput").value = storeUpiId;
-if($("saveUpiBtn")){
-  $("saveUpiBtn").addEventListener("click", async ()=>{
-    storeUpiId = String($("storeUpiInput").value || "").trim();
-    write("store_upi_id", storeUpiId);
-    try{
-      await fetch(CLOUD_URL+"/settings/upiId.json", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(storeUpiId)});
-    }catch(e){}
-    toast(storeUpiId ? `✓ UPI ID saved & synced to Customer App: ${storeUpiId}` : "UPI ID cleared (using upi-qr.png).");
-    renderDashboard();
-  });
-}
-if($("upiQrStatus") && storeUpiQrData) $("upiQrStatus").innerHTML = "✓ Custom QR image saved & ready.";
-if($("upiQrFile")){
-  $("upiQrFile").addEventListener("change", (ev)=>{
-    const file = ev.target.files[0];
-    if(!file) return;
-    const reader = new FileReader();
-    reader.onload = async ()=>{
-      storeUpiQrData = reader.result;
-      write("store_upi_qr_data", storeUpiQrData);
-      if($("upiQrStatus")) $("upiQrStatus").innerHTML = "✓ Custom QR image saved & ready.";
-      try{
-        await fetch(CLOUD_URL+"/settings/upiQrData.json", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(storeUpiQrData)});
-      }catch(e){}
-      toast("✓ UPI QR Pic saved! Now click Send QR Pic to Customer App.");
-      renderDashboard();
-    };
-    reader.readAsDataURL(file);
-  });
-}
+
 
 function openApp(){
   $("authScreen").classList.add("hidden");
