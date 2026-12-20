@@ -391,7 +391,8 @@ function playAlertBeep(){
 
 
 let recentOrderSaves = {}; // {orderId: timestampMs}
-let orderDrafts = {}; // {orderId: {status, boyId}} — preserves user's dropdown selections across live syncs!
+let orderDrafts = {}; // {orderId: {status, boyId}}
+let unlockedOrderIds = {}; // {orderId: true} — only unlocked when Admin clicks Edit Delivery Boy
 let recentProductSaveAt = 0;
 let isEditingOrder = false;
 
@@ -482,10 +483,10 @@ async function pullAll(){
     const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
     const nowT = Date.now();
     os = freshOs.map(fo => {
+      const localOrd = os.find(x => String(x.id)===String(fo.id));
       const localSaveAt = recentOrderSaves[fo.id] || 0;
-      if(nowT - localSaveAt < 15000){
-        const localOrd = os.find(x => String(x.id)===String(fo.id));
-        if(localOrd) return localOrd;
+      if(localOrd && (nowT - localSaveAt < 60000) && Number(localOrd.updatedAtMs||0) >= Number(fo.updatedAtMs||0)){
+        return localOrd;
       }
       return fo;
     }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
@@ -614,21 +615,32 @@ function renderOrders(){
       <div style="text-align:right;font-size:12px;margin:4px 0 8px">
         Subtotal: ${money(o.subtotal??(o.t-(o.deliveryFee||0)))} · Customer Delivery Fee: ${money(o.deliveryFee||0)} · <b style="font-size:14px;color:#312e81">Grand Total: ${money(o.t)}</b>
       </div>
-      ${!isFinal ? `
+      ${!isFinal ? (() => {
+        const isAssignedOFD = (origSt === "Out for Delivery" && Boolean(String(o.deliveryBoyId || o.deliveryBoyPhone || "").trim()));
+        const isUnlocked = Boolean(unlockedOrderIds[o.id]);
+        const lockStatus = isAssignedOFD && !isUnlocked;
+        const lockBoy = (!isOFD) || (isAssignedOFD && !isUnlocked);
+        return `
       <div class="row" style="margin-top:8px;background:#fff;padding:9px;border-radius:10px;border:1px solid #e2e8f0">
-        <select data-ord-status="${esc(o.id)}" style="padding:7px;border-radius:8px;border:1px solid #94a3b8;font-weight:700" title="Order Status">
+        <select data-ord-status="${esc(o.id)}" ${lockStatus?"disabled":""} style="padding:7px;border-radius:8px;border:1px solid #94a3b8;font-weight:700;${lockStatus?"background:#f1f5f9;color:#475569;":""}" title="Order Status">
           ${["Order Placed","Packed","Out for Delivery"].map(s=>`<option value="${s}" ${curSt===s?"selected":""}>${s}</option>`).join("")}
         </select>
-        <div data-ofd-wrap="${esc(o.id)}" class="row" style="gap:6px;padding:4px 8px;border-radius:8px;border:${isOFD?"2px solid #2563eb":"1px dashed #cbd5e1"};background:${isOFD?"#eff6ff":"#f1f5f9"};opacity:${isOFD?"1":"0.5"}">
-          <select data-ord-boy="${esc(o.id)}" ${isOFD?"":"disabled"} style="padding:6px;border-radius:8px;border:1px solid #cbd5e1" title="Assign Delivery Person (Enabled only on Out for Delivery)">
+        <div data-ofd-wrap="${esc(o.id)}" class="row" style="gap:6px;padding:4px 8px;border-radius:8px;border:${isOFD?"2px solid #2563eb":"1px dashed #cbd5e1"};background:${isOFD?"#eff6ff":"#f1f5f9"};opacity:${isOFD?"1":"0.55"}">
+          <select data-ord-boy="${esc(o.id)}" ${lockBoy?"disabled":""} style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;${lockBoy?"background:#f1f5f9;color:#475569;":""}" title="Assign Delivery Person">
             <option value="">${isOFD?"Select Delivery Boy *":"Assign at Out for Delivery"}</option>
             ${dps.map(d=>`<option value="${esc(d.id)}" ${String(curBoyId)===String(d.id)?"selected":""}>${esc(d.name)} (${esc(d.phone)})</option>`).join("")}
           </select>
         </div>
-        <button class="${draft?"green":"secondary"}" type="button" data-ord-save="${esc(o.id)}" style="padding:7px 12px;font-size:12px">💾 ${draft?"Save Changes Now":"Save Status"}</button>
+        ${isAssignedOFD && !isUnlocked ? `
+          <span class="pill" style="background:#dcfce7;color:#166534">🔒 Locked & Assigned</span>
+          <button class="secondary" type="button" data-ord-edit-boy="${esc(o.id)}" style="padding:7px 11px;font-size:12px">✏️ Edit Delivery Boy</button>
+        ` : `
+          <button class="${(draft||isUnlocked)?"green":"secondary"}" type="button" data-ord-save="${esc(o.id)}" style="padding:7px 12px;font-size:12px">💾 ${isUnlocked?"Save Reassignment":(draft?"Save Changes Now":"Save Status")}</button>
+        `}
       </div>
-      <div class="muted" style="font-size:11px;margin-top:4px">Payment collection is managed by the Delivery Partner in the Delivery App.</div>
-      ` : `<div class="muted" style="font-size:11px;margin-top:4px">Order is finalized (${esc(curSt)}). Payment Status: <b>${esc(paySt)}</b>.</div>`}
+      <div class="muted" style="font-size:11px;margin-top:4px">${isAssignedOFD && !isUnlocked ? "Order is locked for delivery. Click <b>Edit Delivery Boy</b> to reassign to another delivery person." : "Payment collection is managed by the Delivery Partner in the Delivery App."}</div>
+      `;
+      })() : `<div class="muted" style="font-size:11px;margin-top:4px">Order is finalized (${esc(curSt)}). Payment Status: <b>${esc(paySt)}</b>.</div>`}
     </div>`;
   }).join("") || `<p class="muted">No orders in this section yet.</p>`;
 
@@ -680,6 +692,19 @@ function renderOrders(){
     });
   });
 
+  $("ordersList").querySelectorAll("[data-ord-edit-boy]").forEach(btn=>{
+    btn.addEventListener("click", ()=>{
+      const id = btn.dataset.ordEditBoy;
+      const ord = os.find(x=>String(x.id)===String(id));
+      unlockedOrderIds[id] = true;
+      orderDrafts[id] = {
+        status: "Out for Delivery",
+        boyId: ord ? String(ord.deliveryBoyId || "") : ""
+      };
+      renderOrders();
+    });
+  });
+
   $("ordersList").querySelectorAll("[data-ord-save]").forEach(btn=>{
     btn.addEventListener("click", ()=>{
       isEditingOrder = false;
@@ -708,12 +733,14 @@ function renderOrders(){
         deliveryBoyId: st==="Out for Delivery" ? String(boyId||"").trim() : (ord.deliveryBoyId||""),
         deliveryBoyName: st==="Out for Delivery" ? (boy ? boy.name : fallbackName) : (ord.deliveryBoyName||""),
         deliveryBoyPhone: st==="Out for Delivery" ? (boy ? boy.phone : fallbackPhone) : (ord.deliveryBoyPhone||""),
+        previousDeliveryBoyId: ord.deliveryBoyId || "",
         deliveryBoyCharge: st==="Out for Delivery" ? charge : (ord.deliveryBoyCharge??ord.deliveryFee??0),
         updatedAtMs: Date.now()
       };
 
-      // 1. INSTANT LOCAL UPDATE (UI updates immediately, zero wait!)
+      // 1. INSTANT LOCAL UPDATE & LOCK (UI updates immediately, zero wait!)
       delete orderDrafts[id];
+      delete unlockedOrderIds[id];
       recentOrderSaves[id] = Date.now();
       const idx = os.findIndex(x=>String(x.id)===String(id));
       if(idx !== -1) os[idx] = updated;
@@ -728,6 +755,7 @@ function renderOrders(){
         deliveryBoyId: updated.deliveryBoyId,
         deliveryBoyName: updated.deliveryBoyName,
         deliveryBoyPhone: updated.deliveryBoyPhone,
+        previousDeliveryBoyId: updated.previousDeliveryBoyId || "",
         deliveryBoyCharge: updated.deliveryBoyCharge,
         updatedAtMs: updated.updatedAtMs
       };
@@ -1339,10 +1367,10 @@ async function pullOrdersFast(){
     const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
     const nowT = Date.now();
     os = freshOs.map(fo => {
+      const localOrd = os.find(x => String(x.id)===String(fo.id));
       const localSaveAt = recentOrderSaves[fo.id] || 0;
-      if(nowT - localSaveAt < 15000){
-        const localOrd = os.find(x => String(x.id)===String(fo.id));
-        if(localOrd) return localOrd;
+      if(localOrd && (nowT - localSaveAt < 60000) && Number(localOrd.updatedAtMs||0) >= Number(fo.updatedAtMs||0)){
+        return localOrd;
       }
       return fo;
     }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));

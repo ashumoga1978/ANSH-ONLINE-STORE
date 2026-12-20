@@ -745,11 +745,15 @@ function mergeIncomingOrders(freshOs){
   }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
   write("dp_orders_cache", os);
   if(currentBoy){
-    const myActiveCnt = getMyOrders().filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus)).length;
-    if(prevDpAssignedCount !== null && myActiveCnt > prevActive && myActiveCnt > prevDpAssignedCount){
+    const myActiveOrders = getMyOrders().filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus));
+    const myActiveCnt = myActiveOrders.length;
+    const curIdsKey = myActiveOrders.map(x=>String(x.id)).sort().join(",");
+    const prevIdsKey = window.__anshPrevDpIds || "";
+    if(prevDpAssignedCount !== null && (myActiveCnt > prevDpAssignedCount || (curIdsKey && curIdsKey !== prevIdsKey && myActiveCnt >= prevDpAssignedCount))){
       playAlertBeep();
       toast("🔔 New delivery order assigned to you!");
     }
+    window.__anshPrevDpIds = curIdsKey;
     prevDpAssignedCount = myActiveCnt;
     if(!isDpEditing && !isAnyDropdownActive('ordersWrap') && Object.keys(dpDrafts).length === 0){
       renderDashboard();
