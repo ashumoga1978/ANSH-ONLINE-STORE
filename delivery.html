@@ -524,36 +524,66 @@ function renderDashboard(){
     el.addEventListener("blur", ()=>{ setTimeout(()=>{ isDpEditing = false; }, 1200); });
   });
 
-  // Bind "Send UPI QR to Customer's Mobile"
+  // Bind "Send UPI QR to Customer's Mobile" — INSTANT LOCAL + BROADCAST + FAST PATCH
   $("ordersWrap").querySelectorAll("[data-send-upi]").forEach(btn=>{
-    btn.addEventListener("click", async ()=>{
+    btn.addEventListener("click", ()=>{
       const id = btn.dataset.sendUpi;
       const ord = os.find(x=>String(x.id)===String(id));
       if(!ord) return;
+      const reqAt = new Date().toLocaleString("en-IN");
+      const reqMs = Date.now();
+      const qrSmall = (storeUpiQrData && storeUpiQrData.length < 220000) ? storeUpiQrData : "";
       const updated = {
         ...ord,
         paymentStatus: "Awaiting UPI Payment",
         upiRequest: true,
-        upiRequestAt: new Date().toLocaleString("en-IN"),
-        upiRequestAtMs: Date.now(),
+        upiRequestAt: reqAt,
+        upiRequestAtMs: reqMs,
         upiId: storeUpiId || "",
-        upiQrData: storeUpiQrData || "",
+        upiQrData: qrSmall || "",
         upiAmount: Number(ord.t || 0),
-        upiCustomerConfirmed: false
+        upiCustomerConfirmed: false,
+        updatedAtMs: reqMs
       };
-      btn.disabled = true; btn.textContent = "Sending...";
+      delete dpDrafts[id];
+      recentDpSaves[id] = reqMs;
+      const idx = os.findIndex(x=>String(x.id)===String(id));
+      if(idx !== -1) os[idx] = updated;
+      write("dp_orders_cache", os);
+
       try{
-        const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
-        if(!res.ok) throw new Error("HTTP "+res.status);
-        recentDpSaves[id] = Date.now();
-        const idx = os.findIndex(x=>String(x.id)===String(id));
-        if(idx !== -1) os[idx] = updated;
-        showModal(true, "QR Sent to Customer!", `Payment QR for ${money(ord.t)} has been sent to ${ord.n}'s mobile app. Once they pay, you will get an alert.`);
-        renderDashboard();
-      }catch(e){
-        showModal(false, "Send Failed", e.message);
-        btn.disabled = false; btn.textContent = "📲 Send QR Code to Customer's Mobile";
-      }
+        if(dpChannel) dpChannel.postMessage({type:"order_updated", id:String(id), order:updated, ts:reqMs});
+        localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(id), ts:reqMs}));
+      }catch(_){}
+
+      showModal(true, "QR Sent to Customer!", `Payment QR for ${money(ord.t)} has been sent to ${ord.n}'s mobile app.`);
+      renderDashboard();
+
+      const patchPayload = {
+        paymentStatus: "Awaiting UPI Payment",
+        upiRequest: true,
+        upiRequestAt: reqAt,
+        upiRequestAtMs: reqMs,
+        upiId: storeUpiId || "",
+        upiAmount: Number(ord.t || 0),
+        upiCustomerConfirmed: false,
+        updatedAtMs: reqMs
+      };
+      if(qrSmall) patchPayload.upiQrData = qrSmall;
+
+      const sendPatch = () => fetch(CLOUD_URL+"/orders/"+id+".json",{
+        method:"PATCH",
+        cache:"no-store",
+        headers:{"Content-Type":"application/json","Cache-Control":"no-cache"},
+        body:JSON.stringify(patchPayload)
+      });
+      sendPatch().then(res=>{
+        if(res && res.ok) setSync(true, "Live Connected ✓");
+        else setTimeout(()=>sendPatch().catch(()=>{}), 1200);
+      }).catch(()=>{
+        setSync(false, "Retrying Save...");
+        setTimeout(()=>sendPatch().catch(()=>{}), 1200);
+      });
     });
   });
 

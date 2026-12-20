@@ -369,7 +369,55 @@ async function pullFromCloud(){
     setSyncStatus(true,"Live Connected ✓");
   }catch(e){setSyncStatus(false,"Reconnecting...");}
 }
-setInterval(pullFromCloud,2500);
+
+/* INSTANT QR & ORDER SYNC: BroadcastChannel + storage + Firebase SSE + 800ms poll */
+const custChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("ansh_live_orders") : null;
+function applyCustomerOrderUpdate(inc){
+  if(!inc || !inc.id) return;
+  const map = new Map(os.map(x=>[String(x.id), x]));
+  const prev = map.get(String(inc.id)) || {};
+  map.set(String(inc.id), {...prev, ...inc, id: inc.id || prev.id});
+  os = Array.from(map.values()).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
+  write("orders", os);
+  if(currentUser && !isAnyDropdownActive('scrollArea')){
+    refreshCurrentView();
+  }
+}
+if(custChannel){
+  custChannel.onmessage = (ev)=>{
+    if(ev.data && ev.data.type === "order_updated" && ev.data.order){
+      applyCustomerOrderUpdate(ev.data.order);
+      playAlertBeep();
+      showToast("📲 QR Code received for Order #" + ev.data.id);
+    }
+  };
+}
+window.addEventListener("storage", (ev)=>{
+  if(ev.key === "ansh_order_ping") pullFromCloud();
+});
+if("EventSource" in window){
+  try{
+    const es = new EventSource(CLOUD_URL + "/orders.json");
+    es.addEventListener("patch", (e)=>{
+      try{
+        const p = JSON.parse(e.data);
+        if(!p || !p.data) return;
+        const key = String(p.path || "").replace(/^\/+|\/+$/g, "").split("/")[0];
+        if(key && typeof p.data === "object") applyCustomerOrderUpdate({...p.data, id:key});
+      }catch(_){}
+    });
+    es.addEventListener("put", (e)=>{
+      try{
+        const p = JSON.parse(e.data);
+        if(!p || !p.data) return;
+        const key = String(p.path || "").replace(/^\/+|\/+$/g, "").split("/")[0];
+        if(key && typeof p.data === "object") applyCustomerOrderUpdate({...p.data, id:key});
+      }catch(_){}
+    });
+  }catch(_){}
+}
+setInterval(pullFromCloud, 800);
+
 
 /* SMOOTH RIGHT-TO-LEFT SLIDING PROMOTION CAROUSEL (3.5 SEC PAUSE) */
 function renderPromoContent(pick){
