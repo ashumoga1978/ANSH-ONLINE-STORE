@@ -731,9 +731,11 @@ function renderOrders(){
         deliveryBoyCharge: updated.deliveryBoyCharge,
         updatedAtMs: updated.updatedAtMs
       };
+      broadcastOrderUpdate(id, updated);
       const sendPatch = () => fetch(CLOUD_URL+"/orders/"+id+".json",{
         method:"PATCH",
-        headers:{"Content-Type":"application/json"},
+        cache:"no-store",
+        headers:{"Content-Type":"application/json","Cache-Control":"no-cache"},
         body:JSON.stringify(patchData)
       });
       sendPatch().then(res=>{
@@ -1368,7 +1370,17 @@ async function pullOrdersFast(){
     }
   }catch(e){}
 }
-setInterval(pullOrdersFast, 1500);
+
+/* INSTANT SAME-BROWSER CHANNEL + FASTER POLLING */
+const anshChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("ansh_live_orders") : null;
+function broadcastOrderUpdate(orderId, updated){
+  try{
+    if(anshChannel) anshChannel.postMessage({type:"order_updated", id:String(orderId), order:updated, ts:Date.now()});
+    localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(orderId), ts:Date.now()}));
+  }catch(e){}
+}
+
+setInterval(pullOrdersFast, 900);
 
 // Connect immediately on page open (even before login)
 window.addEventListener("error", function(ev){

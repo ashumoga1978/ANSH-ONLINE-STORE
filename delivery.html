@@ -179,6 +179,7 @@ function playAlertBeep(){
 
 
 let recentDpSaves = {};
+let dpDrafts = {}; // {orderId: payMode} — preserves dropdown selection across live syncs!
 let isDpEditing = false;
 
 let dps=read("dp_cache",[]), os=read("dp_orders_cache",[]), currentBoy=read("logged_boy", null), generatedOtp="", activeFilter="active";
@@ -211,7 +212,7 @@ async function pullCloud(){
     const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
     const nowT = Date.now();
     os = freshOs.map(fo => {
-      if(nowT - (recentDpSaves[fo.id]||0) < 7000){
+      if(nowT - (recentDpSaves[fo.id]||0) < 15000){
         const loc = os.find(x=>String(x.id)===String(fo.id));
         if(loc) return loc;
       }
@@ -226,7 +227,7 @@ async function pullCloud(){
         toast("🔔 New delivery order assigned to you!");
       }
       prevDpAssignedCount = myActiveCnt;
-      if(!isAnyDropdownActive('ordersWrap')){
+      if(!isAnyDropdownActive('ordersWrap') && Object.keys(dpDrafts).length === 0){
         renderDashboard();
       }
     }
@@ -408,7 +409,8 @@ function renderDashboard(){
   else if(activeFilter==="returned") list = ret;
 
   $("ordersWrap").innerHTML = list.map(o=>{
-    const paySt = o.paymentStatus || "Pending";
+    const origPaySt = o.paymentStatus || "Pending";
+    const paySt = dpDrafts[o.id] ? dpDrafts[o.id] : origPaySt;
     const isPaid = String(paySt).toLowerCase().startsWith("paid");
     const isDone = o.deliveryStatus==="Delivered";
     const isRet = o.deliveryStatus==="Returned to Company";
@@ -443,7 +445,7 @@ function renderDashboard(){
               <option value="Paid (UPI)" ${paySt==="Paid (UPI)"?"selected":""}>Paid (UPI)</option>
               <option value="Paid (Online / Card)" ${paySt==="Paid (Online / Card)"?"selected":""}>Paid (Online / Card)</option>
               <option value="Paid (Net Banking)" ${paySt==="Paid (Net Banking)"?"selected":""}>Paid (Net Banking)</option>
-              <option value="Unpaid / Refused">Customer Refused / Unpaid</option>
+              <option value="Unpaid / Refused" ${paySt==="Unpaid / Refused"?"selected":""}>Customer Refused / Unpaid</option>
             </select>
             <button type="button" data-deliver="${esc(o.id)}" ${isPaid?"":"style='opacity:0.75'"}>✅ Payment Clear & Delivered</button>
           </div>
@@ -460,7 +462,7 @@ function renderDashboard(){
           <div class="muted" style="font-size:11px;margin-top:5px">Select a Paid option to complete delivery, or choose <b>Customer Refused / Unpaid</b> to highlight the Return option below.</div>
         </div>
 
-        <div data-ret-box="${esc(o.id)}" class="return-box" style="opacity:0.45;pointer-events:none;border-style:dashed;transition:.2s">
+        <div data-ret-box="${esc(o.id)}" class="return-box" style="opacity:${paySt==="Unpaid / Refused"?"1":"0.45"};pointer-events:${paySt==="Unpaid / Refused"?"auto":"none"};border-style:${paySt==="Unpaid / Refused"?"solid":"dashed"};${paySt==="Unpaid / Refused"?"box-shadow:0 0 0 3px #fecaca;":""}transition:.2s">
           <div style="font-size:12px;font-weight:700;color:#991b1b;margin-bottom:6px">↩️ Return Product to Company <span class="muted" style="font-weight:400">(Highlighted only if Customer Refused / Unpaid)</span></div>
           <div class="field" style="margin:4px 0">
             <select data-ret-reason="${esc(o.id)}">
@@ -494,6 +496,7 @@ function renderDashboard(){
     sel.addEventListener("change", ()=>{
       const id = sel.dataset.payMode;
       const val = sel.value;
+      dpDrafts[id] = val;
       // Show / hide UPI QR Code box dynamically
       const upiBox = $("ordersWrap").querySelector(`[data-upi-box="${id}"]`);
       if(upiBox){
@@ -554,17 +557,19 @@ function renderDashboard(){
     });
   });
 
-  // Bind Deliver (Payment clear required!)
+  // Bind Deliver (Payment clear required!) — INSTANT LOCAL SAVE + FAST FIREBASE PATCH
   $("ordersWrap").querySelectorAll("[data-deliver]").forEach(btn=>{
-    btn.addEventListener("click", async ()=>{
+    btn.addEventListener("click", ()=>{
       isDpEditing = false;
       const id = btn.dataset.deliver;
-      const paySt = $("ordersWrap").querySelector(`[data-pay-mode="${id}"]`).value;
+      const selEl = $("ordersWrap").querySelector(`[data-pay-mode="${id}"]`);
+      const paySt = (selEl && selEl.value) ? selEl.value : (dpDrafts[id] || "Pending");
       if(!String(paySt).toLowerCase().startsWith("paid")){
         return showModal(false, "Payment Required!", "Order cannot be marked Delivered until payment is cleared. Select Paid (Cash / UPI / Online / Net Banking).");
       }
       const ord = os.find(x=>String(x.id)===String(id));
       if(!ord) return;
+      const deliveredAt = new Date().toLocaleString("en-IN");
       const updated = {
         ...ord,
         paymentStatus: paySt,
@@ -572,23 +577,46 @@ function renderDashboard(){
         upiCustomerConfirmed: false,
         deliveryStatus: "Delivered",
         status: "Delivered",
-        deliveredAt: new Date().toLocaleString("en-IN"),
+        deliveredAt: deliveredAt,
         deliveryBoyName: currentBoy.name,
-        deliveryBoyPhone: currentBoy.phone
+        deliveryBoyPhone: currentBoy.phone,
+        updatedAtMs: Date.now()
       };
-      btn.disabled = true; btn.textContent = "Saving...";
-      try{
-        const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
-        if(!res.ok) throw new Error("HTTP "+res.status);
-        recentDpSaves[id] = Date.now();
-        const idx = os.findIndex(x=>String(x.id)===String(id));
-        if(idx !== -1) os[idx] = updated;
-        showModal(true, "Order Completed!", `Payment cleared (${paySt}) & Order #${id} marked Delivered. Customer & Admin apps updated live!`);
-        renderDashboard();
-      }catch(e){
-        showModal(false, "Save Failed", "Could not save status ("+e.message+"). Check internet and try again.");
-        btn.disabled = false; btn.textContent = "✅ Payment Clear & Delivered";
-      }
+
+      // 1. INSTANT local update (zero wait!)
+      delete dpDrafts[id];
+      recentDpSaves[id] = Date.now();
+      const idx = os.findIndex(x=>String(x.id)===String(id));
+      if(idx !== -1) os[idx] = updated;
+      write("dp_orders_cache", os);
+      playAlertBeep();
+      showModal(true, "Order Completed!", `Payment cleared (${paySt}) & Order #${id} marked Delivered. Customer & Admin apps updated live!`);
+      renderDashboard();
+
+      // 2. Fast non-blocking Firebase PATCH
+      const patchData = {
+        paymentStatus: updated.paymentStatus,
+        upiRequest: false,
+        upiCustomerConfirmed: false,
+        deliveryStatus: "Delivered",
+        status: "Delivered",
+        deliveredAt: deliveredAt,
+        deliveryBoyName: updated.deliveryBoyName,
+        deliveryBoyPhone: updated.deliveryBoyPhone,
+        updatedAtMs: updated.updatedAtMs
+      };
+      const sendPatch = () => fetch(CLOUD_URL+"/orders/"+id+".json",{
+        method:"PATCH",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(patchData)
+      });
+      sendPatch().then(res=>{
+        if(res && res.ok) setSync(true, "Live Connected ✓");
+        else setTimeout(()=>sendPatch().catch(()=>{}), 1200);
+      }).catch(()=>{
+        setSync(false, "Retrying Save...");
+        setTimeout(()=>sendPatch().catch(()=>{}), 1200);
+      });
     });
   });
 
@@ -616,6 +644,7 @@ function renderDashboard(){
       try{
         const res = await fetch(CLOUD_URL+"/orders/"+id+".json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(updated)});
         if(!res.ok) throw new Error("HTTP "+res.status);
+        delete dpDrafts[id];
         recentDpSaves[id] = Date.now();
         const idx = os.findIndex(x=>String(x.id)===String(id));
         if(idx !== -1) os[idx] = updated;
@@ -692,31 +721,111 @@ $("dpClearHistBtn").addEventListener("click", async ()=>{
 async function pullOrdersFastDP(){
   if(!currentBoy) return;
   try{
-    const oR = await fetch(CLOUD_URL+"/orders.json?t="+Date.now());
+    const oR = await fetch(CLOUD_URL+"/orders.json?t="+Date.now(), {cache:"no-store", headers:{"Cache-Control":"no-cache"}});
     if(!oR.ok) return;
     const oD = await oR.json();
-    const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
-    const nowT = Date.now();
-    os = freshOs.map(fo => {
-      if(nowT - (recentDpSaves[fo.id]||0) < 7000){
-        const loc = os.find(x=>String(x.id)===String(fo.id));
-        if(loc) return loc;
-      }
-      return fo;
-    }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
-    write("dp_orders_cache", os);
+    const freshOs = oD && typeof oD==="object" ? Object.entries(oD).map(([k,v])=>v?{...v,id:v.id||k}:null).filter(Boolean) : [];
+    mergeIncomingOrders(freshOs);
+  }catch(e){}
+}
+setInterval(pullOrdersFastDP, 800);
+
+/* INSTANT DISPATCH: BroadcastChannel + storage ping + Firebase SSE Stream + 800ms fallback */
+const dpChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("ansh_live_orders") : null;
+
+function mergeIncomingOrders(freshOs){
+  const nowT = Date.now();
+  const prevActive = currentBoy ? getMyOrders().filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus)).length : 0;
+  os = freshOs.filter(Boolean).map(fo => {
+    if(nowT - (recentDpSaves[fo.id]||0) < 15000){
+      const loc = os.find(x=>String(x.id)===String(fo.id));
+      if(loc) return loc;
+    }
+    return fo;
+  }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
+  write("dp_orders_cache", os);
+  if(currentBoy){
     const myActiveCnt = getMyOrders().filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus)).length;
-    if(prevDpAssignedCount !== null && myActiveCnt > prevDpAssignedCount){
+    if(prevDpAssignedCount !== null && myActiveCnt > prevActive && myActiveCnt > prevDpAssignedCount){
       playAlertBeep();
       toast("🔔 New delivery order assigned to you!");
     }
     prevDpAssignedCount = myActiveCnt;
-    if(!isDpEditing && !isAnyDropdownActive('ordersWrap')){
+    if(!isDpEditing && !isAnyDropdownActive('ordersWrap') && Object.keys(dpDrafts).length === 0){
       renderDashboard();
     }
-  }catch(e){}
+  }
 }
-setInterval(pullOrdersFastDP, 1500);
+
+if(dpChannel){
+  dpChannel.onmessage = (ev)=>{
+    if(ev.data && ev.data.type === "order_updated" && ev.data.order){
+      const inc = ev.data.order;
+      const map = new Map(os.map(x=>[String(x.id), x]));
+      map.set(String(inc.id), inc);
+      mergeIncomingOrders(Array.from(map.values()));
+      setSync(true, "Live Connected ✓");
+    }
+  };
+}
+window.addEventListener("storage", (ev)=>{
+  if(ev.key === "ansh_order_ping") pullOrdersFastDP();
+});
+
+let dpEventSource = null;
+function startOrdersStreamDP(){
+  if(!("EventSource" in window)) return;
+  try{
+    if(dpEventSource) dpEventSource.close();
+    const es = new EventSource(CLOUD_URL + "/orders.json");
+    dpEventSource = es;
+    es.addEventListener("put", (e)=>{
+      try{
+        const payload = JSON.parse(e.data);
+        if(!payload || payload.data === null) return;
+        const map = new Map(os.map(x=>[String(x.id), x]));
+        if(payload.path === "/"){
+          const allObj = payload.data || {};
+          Object.entries(allObj).forEach(([k,v])=>{ if(v) map.set(String(v.id||k), {...v, id:v.id||k}); });
+        } else {
+          const cleanKey = String(payload.path || "").replace(/^\/+|\/+$/g, "").split("/")[0];
+          if(cleanKey && payload.data && typeof payload.data === "object"){
+            const existing = map.get(cleanKey) || {};
+            map.set(cleanKey, {...existing, ...payload.data, id: payload.data.id || existing.id || cleanKey});
+          }
+        }
+        mergeIncomingOrders(Array.from(map.values()));
+        setSync(true, "Live Stream ✓");
+      }catch(_){}
+    });
+    es.addEventListener("patch", (e)=>{
+      try{
+        const payload = JSON.parse(e.data);
+        if(!payload || !payload.data || typeof payload.data !== "object") return;
+        const map = new Map(os.map(x=>[String(x.id), x]));
+        if(payload.path === "/"){
+          Object.entries(payload.data).forEach(([k,patchVal])=>{
+            if(patchVal && typeof patchVal === "object"){
+              const prev = map.get(String(k)) || {id:k};
+              map.set(String(k), {...prev, ...patchVal, id: prev.id || k});
+            }
+          });
+        } else {
+          const cleanKey = String(payload.path || "").replace(/^\/+|\/+$/g, "").split("/")[0];
+          if(cleanKey){
+            const prev = map.get(cleanKey) || {id:cleanKey};
+            map.set(cleanKey, {...prev, ...payload.data, id: prev.id || cleanKey});
+          }
+        }
+        mergeIncomingOrders(Array.from(map.values()));
+        setSync(true, "Live Stream ✓");
+      }catch(_){}
+    });
+    es.onerror = ()=>{ /* fallback polling stays active */ };
+  }catch(_){}
+}
+startOrdersStreamDP();
+
 
 </script>
 </body>
