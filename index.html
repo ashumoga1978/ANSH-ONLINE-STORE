@@ -283,6 +283,7 @@ function getDeliveryFeeForKm(km){
 let savedProfile = read("customer_profile", null);
 
 let recentCustOrderIds = {};
+let activeUpiOrders = read("active_upi_orders", {}); // {orderId: {upiId, upiQrData, upiAmount, upiRequestAtMs}}
 let prevOrderStatuses = {};
 function playAlertBeep(){
   try{
@@ -341,11 +342,24 @@ async function pullFromCloud(){
     if(Array.isArray(catData) && catData.length) CATEGORY_LIST = catData;
     else if(catData && typeof catData==="object") CATEGORY_LIST = Object.values(catData);
     ps = Array.isArray(pData) ? pData : (pData && typeof pData==="object" ? Object.values(pData) : ps);
-    const freshOs = oData && typeof oData==="object" ? Object.values(oData) : [];
+    const freshOs = oData && typeof oData==="object" ? Object.entries(oData).map(([k,v])=>v?{...v,id:v.id||k}:null).filter(Boolean) : [];
     const nowT = Date.now();
     const mergedMap = {};
-    freshOs.forEach(o=>{ mergedMap[o.id]=o; });
-    os.forEach(lo=>{ if(nowT-(recentCustOrderIds[lo.id]||0)<20000 && !mergedMap[lo.id]) mergedMap[lo.id]=lo; });
+    freshOs.forEach(o=>{
+      const isFinal = ["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus);
+      const cachedUpi = activeUpiOrders[String(o.id)];
+      if(isFinal){
+        delete activeUpiOrders[String(o.id)];
+        write("active_upi_orders", activeUpiOrders);
+      } else if(cachedUpi && !o.upiRequest){
+        o = {...o, upiRequest:true, paymentStatus: o.paymentStatus || "Awaiting UPI Payment", upiId: o.upiId || cachedUpi.upiId || "", upiQrData: o.upiQrData || cachedUpi.upiQrData || "", upiAmount: o.upiAmount ?? cachedUpi.upiAmount ?? o.t};
+      } else if(o.upiRequest){
+        activeUpiOrders[String(o.id)] = {upiId:o.upiId||storeUpiId||"", upiQrData:o.upiQrData||storeUpiQrData||"", upiAmount:o.upiAmount??o.t, upiRequestAtMs:o.upiRequestAtMs||nowT};
+        write("active_upi_orders", activeUpiOrders);
+      }
+      mergedMap[String(o.id)] = o;
+    });
+    os.forEach(lo=>{ if(nowT-(recentCustOrderIds[lo.id]||0)<60000 && !mergedMap[String(lo.id)]) mergedMap[String(lo.id)]=lo; });
     os = Object.values(mergedMap).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
     if(typeof fData==="number") fee=fData;
     offers = offData && typeof offData==="object" ? Object.values(offData).filter(x=>x && x.active!==false) : [];
@@ -372,11 +386,27 @@ async function pullFromCloud(){
 
 /* INSTANT QR & ORDER SYNC: BroadcastChannel + storage + Firebase SSE + 800ms poll */
 const custChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("ansh_live_orders") : null;
+let latestSharedQr = "";
+try{ latestSharedQr = localStorage.getItem("ansh_shared_qr_data") || ""; }catch(_){}
 function applyCustomerOrderUpdate(inc){
   if(!inc || !inc.id) return;
+  const key = String(inc.id);
   const map = new Map(os.map(x=>[String(x.id), x]));
-  const prev = map.get(String(inc.id)) || {};
-  map.set(String(inc.id), {...prev, ...inc, id: inc.id || prev.id});
+  const prev = map.get(key) || {};
+  const merged = {...prev, ...inc, id: inc.id || prev.id};
+  const isFinal = ["Delivered","Cancelled","Returned to Company"].includes(merged.deliveryStatus);
+  if(isFinal){
+    merged.upiRequest = false;
+    delete activeUpiOrders[key];
+    write("active_upi_orders", activeUpiOrders);
+  } else if(merged.upiRequest){
+    activeUpiOrders[key] = {upiId:merged.upiId||storeUpiId||"", upiQrData:merged.upiQrData||storeUpiQrData||latestSharedQr||"", upiAmount:merged.upiAmount??merged.t, upiRequestAtMs:merged.upiRequestAtMs||Date.now()};
+    write("active_upi_orders", activeUpiOrders);
+  }
+  if(!merged.upiQrData && prev.upiQrData) merged.upiQrData = prev.upiQrData;
+  if(!merged.upiQrData && storeUpiQrData) merged.upiQrData = storeUpiQrData;
+  if(!merged.upiQrData && latestSharedQr) merged.upiQrData = latestSharedQr;
+  map.set(key, merged);
   os = Array.from(map.values()).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
   write("orders", os);
   if(currentUser && !isAnyDropdownActive('scrollArea')){
@@ -385,14 +415,31 @@ function applyCustomerOrderUpdate(inc){
 }
 if(custChannel){
   custChannel.onmessage = (ev)=>{
+    if(ev.data && ev.data.type === "orders_cleared"){
+      const rem = new Set((ev.data.ids||[]).map(String));
+      os = ev.data.all ? [] : os.filter(x=>!rem.has(String(x.id)));
+      write("orders", os);
+      if(currentUser) refreshCurrentView();
+      return;
+    }
     if(ev.data && ev.data.type === "order_updated" && ev.data.order){
-      applyCustomerOrderUpdate(ev.data.order);
+      if(ev.data.qrData){ latestSharedQr = ev.data.qrData; storeUpiQrData = ev.data.qrData; write("store_upi_qr_data", storeUpiQrData); }
+      if(ev.data.upiId){ storeUpiId = ev.data.upiId; write("store_upi_id", storeUpiId); }
+      const inc = {...ev.data.order};
+      if(ev.data.clearUpi || inc.deliveryStatus === "Delivered"){
+        inc.upiRequest = false;
+        inc.upiQrData = "";
+        delete activeUpiOrders[String(inc.id)];
+        write("active_upi_orders", activeUpiOrders);
+      }
+      applyCustomerOrderUpdate(inc);
       playAlertBeep();
-      showToast("📲 QR Code received for Order #" + ev.data.id);
+      showToast(inc.deliveryStatus === "Delivered" ? "✅ Payment Clear & Order Completed!" : ("📲 QR Code received for Order #" + ev.data.id));
     }
   };
 }
 window.addEventListener("storage", (ev)=>{
+  if(ev.key === "ansh_shared_qr_data" && ev.newValue){ latestSharedQr = ev.newValue; storeUpiQrData = ev.newValue; write("store_upi_qr_data", storeUpiQrData); if(currentUser) refreshCurrentView(); }
   if(ev.key === "ansh_order_ping") pullFromCloud();
 });
 if("EventSource" in window){
@@ -689,10 +736,11 @@ function renderOrders(){
         Subtotal: ${money(o.subtotal??(o.t-(o.deliveryFee||0)))} · Delivery: ${money(o.deliveryFee||0)}<br>
         <b>Grand Total: ${money(o.t)}</b>
       </div>
-      ${o.upiRequest && o.deliveryStatus!=="Delivered" && o.deliveryStatus!=="Cancelled" ? (() => {
+      ${(o.upiRequest || Boolean(activeUpiOrders[String(o.id)])) && o.deliveryStatus!=="Delivered" && o.deliveryStatus!=="Cancelled" ? (() => {
         const amt = Number(o.upiAmount ?? o.t ?? 0).toFixed(2);
         const upiId = o.upiId || storeUpiId || "";
-        const qrData = o.upiQrData || storeUpiQrData || "";
+        let sharedQr = latestSharedQr; try{ if(!sharedQr) sharedQr = localStorage.getItem("ansh_shared_qr_data") || ""; }catch(_){}
+        const qrData = o.upiQrData || storeUpiQrData || sharedQr || "";
         const upiUri = upiId ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent("ANSH ONLINE STORE")}&am=${amt}&cu=INR` : "";
         const qrSrc = qrData ? qrData : (upiId ? `https://api.qrserver.com/v1/create-qr-code/?size=190x190&data=${encodeURIComponent(upiUri)}` : "upi-qr.jpg");
         return `<div style="text-align:center;margin:10px 0;padding:12px;background:#f0fdfa;border:2px solid #0f766e;border-radius:12px">
@@ -774,9 +822,27 @@ $("custClearHistBtn").addEventListener("click", async ()=>{
   if(!toDelete.length) return showToast("No matching orders found.");
   if(!confirm(`Delete ${toDelete.length} selected order(s) from your history? This is permanent.`)) return;
   try{
-    for(const o of toDelete){ await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"}); }
     const ids = new Set(toDelete.map(x=>String(x.id)));
-    os = os.filter(o=>!ids.has(String(o.id)));
+    const patchNulls = {};
+    toDelete.forEach(o=>{
+      if(o && o.id){
+        patchNulls[String(o.id)] = null;
+        delete activeUpiOrders[String(o.id)];
+      }
+    });
+    const rPatch = await fetch(CLOUD_URL+"/orders.json",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(patchNulls)});
+    if(!rPatch.ok){
+      for(const o of toDelete){
+        if(o && o.id) await fetch(CLOUD_URL+"/orders/"+encodeURIComponent(String(o.id))+".json",{method:"DELETE"});
+      }
+    }
+    os = delAll ? [] : os.filter(o=>!ids.has(String(o.id)));
+    write("orders", os);
+    write("active_upi_orders", activeUpiOrders);
+    try{
+      if(custChannel) custChannel.postMessage({type:"orders_cleared", all:delAll, ids:[...ids], ts:Date.now()});
+      localStorage.setItem("ansh_order_ping", JSON.stringify({type:"orders_cleared", all:delAll, ts:Date.now()}));
+    }catch(_){}
     $("custDelAll").checked=false; $("custDelComp").checked=false; $("custDelCanc").checked=false; $("custDelRet").checked=false;
     showToast(`✓ Deleted ${toDelete.length} order(s).`);
     renderOrders();

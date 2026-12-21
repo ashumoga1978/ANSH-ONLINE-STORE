@@ -409,7 +409,7 @@ const DEFAULT_CATS = [
   {name:"Other", icon:"📦"}
 ];
 let cats = read("cats", DEFAULT_CATS);
-let ps=[], os=[], customers=[], offers=[], dps=[], fee=40, loggedIn=false, promoIndex=0, hasShownPromo=false, activeOrderFilter='all';
+let ps=read("cache_ps",[]), os=read("cache_os",[]), customers=read("cache_customers",[]), offers=read("cache_offers",[]), dps=read("cache_dps",[]), fee=read("cache_fee",40), loggedIn=false, promoIndex=0, hasShownPromo=false, activeOrderFilter='all';
 let creds = read("creds", {user:"admin", pass:"admin123"});
 let storeUpiId = read("store_upi_id", ""), storeUpiQrData = read("store_upi_qr_data", "");
 const DEFAULT_SLABS = [
@@ -494,6 +494,7 @@ async function pullAll(){
     offers = offD && typeof offD==="object" ? Object.values(offD) : [];
     customers = cD && typeof cD==="object" ? Object.values(cD) : [];
     dps = dpD && typeof dpD==="object" ? Object.values(dpD) : [];
+    write("cache_ps", ps); write("cache_os", os); write("cache_customers", customers); write("cache_offers", offers); write("cache_dps", dps); write("cache_fee", fee);
     if(loggedIn){
       if(prevAdminOrderCount !== null && os.length > prevAdminOrderCount){
         playAlertBeep();
@@ -522,7 +523,7 @@ $("loginBtn").addEventListener("click",()=>{
   const u=$("adminUser").value.trim(), p=$("adminPass").value.trim();
   if(u===creds.user && p===creds.pass){
     loggedIn=true; $("loginScreen").classList.add("hidden"); $("appScreen").classList.remove("hidden"); $("topActions").classList.remove("hidden");
-    $("loginErr").textContent=""; pullAll().then(slideNextPromo);
+    $("loginErr").textContent=""; renderAll(); slideNextPromo(); pullAll();
   } else $("loginErr").textContent="Invalid username or password.";
 });
 $("logoutBtn").addEventListener("click",()=>{loggedIn=false;$("appScreen").classList.add("hidden");$("topActions").classList.add("hidden");$("loginScreen").classList.remove("hidden");$("adminPass").value="";});
@@ -1278,27 +1279,76 @@ $("admClearHistBtn").addEventListener("click", async ()=>{
   const delCanc = $("admDelCanc").checked;
   const delRet = $("admDelRet").checked;
   if(!delAll && !delComp && !delCanc && !delRet) return toast("Please check at least one option to delete.");
-  const toDelete = os.filter(o=>{
+
+  // Pull latest orders from Firebase if local cache is empty so delete works even on fresh open
+  let cloudEntries = [];
+  try{
+    const rKey = await fetch(CLOUD_URL+"/orders.json?t="+Date.now(),{cache:"no-store"});
+    if(rKey.ok){
+      const dKey = await rKey.json();
+      if(dKey && typeof dKey==="object"){
+        cloudEntries = Object.entries(dKey).map(([k,v])=>({key:k, val:v||{}}));
+      }
+    }
+  }catch(_){}
+
+  const sourceList = cloudEntries.length
+    ? cloudEntries.map(e=>({...e.val, id:e.val.id||e.key, _fbKey:e.key}))
+    : os.map(o=>({...o, _fbKey:String(o.id)}));
+
+  const toDelete = sourceList.filter(o=>{
     if(delAll) return true;
     if(delComp && o.deliveryStatus==="Delivered") return true;
     if(delCanc && o.deliveryStatus==="Cancelled") return true;
     if(delRet && o.deliveryStatus==="Returned to Company") return true;
     return false;
   });
+
   if(!toDelete.length) return toast("No matching orders found to delete.");
   const labels = [delAll?"All Orders":"", delComp?"Completed":"", delCanc?"Cancelled":"", delRet?"Returned":""].filter(Boolean).join(", ");
   if(!confirm(`Are you sure you want to delete ${toDelete.length} order(s) from: ${labels}?`)) return;
-  if(!confirm("Final Confirmation: This action is permanent. Proceed?")) return;
+
+  const btn = $("admClearHistBtn");
+  const prevTxt = btn.textContent;
+  btn.disabled = true; btn.textContent = "Deleting...";
   try{
-    for(const o of toDelete){
-      await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"});
-    }
     const delIds = new Set(toDelete.map(x=>String(x.id)));
-    os = os.filter(o=>!delIds.has(String(o.id)));
+    const keysToDel = [...new Set(toDelete.map(x=>String(x._fbKey || x.id)).filter(Boolean))];
+
+    if(delAll){
+      const rDel = await fetch(CLOUD_URL+"/orders.json",{method:"DELETE"});
+      if(!rDel.ok) throw new Error("Firebase DELETE failed ("+rDel.status+")");
+    } else {
+      const patchNulls = {};
+      keysToDel.forEach(k=>{ patchNulls[k] = null; });
+      const rPatch = await fetch(CLOUD_URL+"/orders.json",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(patchNulls)});
+      if(!rPatch.ok){
+        // Fallback per-key DELETE if PATCH is blocked
+        for(const k of keysToDel){
+          await fetch(CLOUD_URL+"/orders/"+encodeURIComponent(k)+".json",{method:"DELETE"});
+        }
+      }
+    }
+
+    os = delAll ? [] : os.filter(o=>!delIds.has(String(o.id)));
+    write("cache_os", os);
+    recentOrderSaves = {};
+    orderDrafts = {};
+    prevAdminOrderCount = os.length;
+
+    try{
+      if(anshChannel) anshChannel.postMessage({type:"orders_cleared", all:delAll, ids:[...delIds], ts:Date.now()});
+      localStorage.setItem("ansh_order_ping", JSON.stringify({type:"orders_cleared", all:delAll, ts:Date.now()}));
+    }catch(_){}
+
     $("admDelAll").checked = false; $("admDelComp").checked = false; $("admDelCanc").checked = false; $("admDelRet").checked = false;
     toast(`✓ Deleted ${toDelete.length} order(s)!`);
     renderAll();
-  }catch(e){ alert("Failed to delete orders: " + e.message); }
+  }catch(e){
+    alert("Failed to delete orders: " + e.message);
+  }finally{
+    btn.disabled = false; btn.textContent = prevTxt;
+  }
 });
 
 
@@ -1358,8 +1408,16 @@ $("admClearQrBtn").addEventListener("click", async ()=>{
 
 
 /* ULTRA-FAST ORDERS-ONLY LIVE POLL (1.5s) */
+let lastClearedTs = 0;
 async function pullOrdersFast(){
   if(!loggedIn) return;
+  try{
+    const ping = JSON.parse(localStorage.getItem("ansh_order_ping") || "null");
+    if(ping && ping.type==="orders_cleared" && Number(ping.ts||0) > lastClearedTs){
+      lastClearedTs = Number(ping.ts||0);
+      if(ping.all){ os = []; write("cache_os", []); prevAdminOrderCount = 0; renderAll(); return; }
+    }
+  }catch(_){}
   try{
     const oR = await fetch(CLOUD_URL+"/orders.json?t="+Date.now());
     if(!oR.ok) return;

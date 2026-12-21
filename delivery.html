@@ -212,9 +212,15 @@ async function pullCloud(){
     const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
     const nowT = Date.now();
     os = freshOs.map(fo => {
-      if(nowT - (recentDpSaves[fo.id]||0) < 15000){
-        const loc = os.find(x=>String(x.id)===String(fo.id));
-        if(loc) return loc;
+      const loc = os.find(x=>String(x.id)===String(fo.id));
+      const isCloudFinal = ["Delivered","Cancelled","Returned to Company"].includes(fo.deliveryStatus);
+      if(loc && !isCloudFinal){
+        if((nowT - (recentDpSaves[fo.id]||0) < 120000) && Number(loc.updatedAtMs||0) >= Number(fo.updatedAtMs||0)){
+          return {...fo, ...loc};
+        }
+        if(loc.upiRequest && !fo.upiRequest && Number(loc.upiRequestAtMs||0) > Number(fo.updatedAtMs||0)){
+          return {...fo, paymentStatus: loc.paymentStatus || "Awaiting UPI Payment", upiRequest: true, upiRequestAtMs: loc.upiRequestAtMs, upiId: loc.upiId || fo.upiId, upiQrData: loc.upiQrData || fo.upiQrData, upiAmount: loc.upiAmount ?? fo.t};
+        }
       }
       return fo;
     }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
@@ -410,8 +416,10 @@ function renderDashboard(){
 
   $("ordersWrap").innerHTML = list.map(o=>{
     const origPaySt = o.paymentStatus || "Pending";
-    const paySt = dpDrafts[o.id] ? dpDrafts[o.id] : origPaySt;
+    const normalizedOrig = (origPaySt === "Awaiting UPI Payment") ? "Paid (UPI)" : origPaySt;
+    const paySt = dpDrafts[o.id] ? dpDrafts[o.id] : normalizedOrig;
     const isPaid = String(paySt).toLowerCase().startsWith("paid");
+    const showUpiBox = (paySt === "Paid (UPI)") || (Boolean(o.upiRequest) && o.deliveryStatus !== "Delivered" && o.deliveryStatus !== "Cancelled");
     const isDone = o.deliveryStatus==="Delivered";
     const isRet = o.deliveryStatus==="Returned to Company";
     const itemsHtml = (o.items||[]).map(i=>`<tr><td>${esc(i.name||"Item")}</td><td>${i.q||1}</td><td style="text-align:right">${money((i.price||0)*(i.q||1))}</td></tr>`).join("");
@@ -449,7 +457,7 @@ function renderDashboard(){
             </select>
             <button type="button" data-deliver="${esc(o.id)}" ${isPaid?"":"style='opacity:0.75'"}>✅ Payment Clear & Delivered</button>
           </div>
-          <div data-upi-box="${esc(o.id)}" class="${paySt==="Paid (UPI)"?"":"hidden"}" style="text-align:center;margin:10px 0 6px;padding:10px;background:#fff;border:1px solid #86efac;border-radius:10px">
+          <div data-upi-box="${esc(o.id)}" class="${showUpiBox?"":"hidden"}" style="text-align:center;margin:10px 0 6px;padding:10px;background:#fff;border:1px solid #86efac;border-radius:10px">
             <div style="font-size:12px;font-weight:700;color:#0f766e;margin-bottom:6px">Scan & Pay Exact Amount: ${money(o.t)}</div>
             <img data-upi-img="${esc(o.id)}" src="upi-qr.jpg" alt="UPI QR Code" style="width:165px;height:165px;object-fit:contain;border-radius:8px;border:1px solid #e2e8f0;background:#fff" onerror="this.style.display='none'">
             <div data-upi-text="${esc(o.id)}" style="font-size:11px;color:#475569;margin-top:5px"></div>
@@ -486,7 +494,7 @@ function renderDashboard(){
 
   // Populate UPI QR box for any order currently set to Paid (UPI)
   list.forEach(o=>{
-    if(o.paymentStatus === "Paid (UPI)") updateUpiQrBox(o.id, o.t);
+    if(o.paymentStatus === "Paid (UPI)" || o.paymentStatus === "Awaiting UPI Payment" || o.upiRequest) updateUpiQrBox(o.id, o.t);
   });
 
   // Highlight Return Box ONLY when "Unpaid / Refused" is selected
@@ -532,7 +540,7 @@ function renderDashboard(){
       if(!ord) return;
       const reqAt = new Date().toLocaleString("en-IN");
       const reqMs = Date.now();
-      const qrSmall = (storeUpiQrData && storeUpiQrData.length < 220000) ? storeUpiQrData : "";
+      const qrForCloud = (storeUpiQrData && storeUpiQrData.length < 1800000) ? storeUpiQrData : "";
       const updated = {
         ...ord,
         paymentStatus: "Awaiting UPI Payment",
@@ -540,19 +548,21 @@ function renderDashboard(){
         upiRequestAt: reqAt,
         upiRequestAtMs: reqMs,
         upiId: storeUpiId || "",
-        upiQrData: qrSmall || "",
+        upiQrData: qrForCloud || storeUpiQrData || "",
         upiAmount: Number(ord.t || 0),
         upiCustomerConfirmed: false,
         updatedAtMs: reqMs
       };
-      delete dpDrafts[id];
+      dpDrafts[id] = "Paid (UPI)";
       recentDpSaves[id] = reqMs;
       const idx = os.findIndex(x=>String(x.id)===String(id));
       if(idx !== -1) os[idx] = updated;
       write("dp_orders_cache", os);
 
       try{
-        if(dpChannel) dpChannel.postMessage({type:"order_updated", id:String(id), order:updated, ts:reqMs});
+        if(dpChannel) dpChannel.postMessage({type:"order_updated", id:String(id), order:updated, qrData:storeUpiQrData||"", upiId:storeUpiId||"", ts:reqMs});
+        if(storeUpiQrData) localStorage.setItem("ansh_shared_qr_data", storeUpiQrData);
+        if(storeUpiId) localStorage.setItem("ansh_shared_upi_id", storeUpiId);
         localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(id), ts:reqMs}));
       }catch(_){}
 
@@ -569,7 +579,7 @@ function renderDashboard(){
         upiCustomerConfirmed: false,
         updatedAtMs: reqMs
       };
-      if(qrSmall) patchPayload.upiQrData = qrSmall;
+      if(qrForCloud) patchPayload.upiQrData = qrForCloud;
 
       const sendPatch = () => fetch(CLOUD_URL+"/orders/"+id+".json",{
         method:"PATCH",
@@ -623,10 +633,18 @@ function renderDashboard(){
       showModal(true, "Order Completed!", `Payment cleared (${paySt}) & Order #${id} marked Delivered. Customer & Admin apps updated live!`);
       renderDashboard();
 
-      // 2. Fast non-blocking Firebase PATCH
+      // 2. Instant broadcast so Customer App hides UPI QR immediately
+      try{
+        if(dpChannel) dpChannel.postMessage({type:"order_updated", id:String(id), order:updated, clearUpi:true, ts:Date.now()});
+        localStorage.setItem("ansh_clear_upi_" + id, String(Date.now()));
+        localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(id), clearUpi:true, ts:Date.now()}));
+      }catch(_){}
+
+      // Fast non-blocking Firebase PATCH
       const patchData = {
         paymentStatus: updated.paymentStatus,
         upiRequest: false,
+        upiQrData: "",
         upiCustomerConfirmed: false,
         deliveryStatus: "Delivered",
         status: "Delivered",
@@ -737,9 +755,22 @@ $("dpClearHistBtn").addEventListener("click", async ()=>{
   if(!toDelete.length) return toast("No matching orders found.");
   if(!confirm(`Delete ${toDelete.length} selected order(s) from history? This is permanent.`)) return;
   try{
-    for(const o of toDelete){ await fetch(CLOUD_URL+"/orders/"+o.id+".json",{method:"DELETE"}); }
     const ids = new Set(toDelete.map(x=>String(x.id)));
-    os = os.filter(o=>!ids.has(String(o.id)));
+    const patchNulls = {};
+    toDelete.forEach(o=>{ if(o && o.id) patchNulls[String(o.id)] = null; });
+    const rPatch = await fetch(CLOUD_URL+"/orders.json",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(patchNulls)});
+    if(!rPatch.ok){
+      for(const o of toDelete){
+        if(o && o.id) await fetch(CLOUD_URL+"/orders/"+encodeURIComponent(String(o.id))+".json",{method:"DELETE"});
+      }
+    }
+    os = delAll ? [] : os.filter(o=>!ids.has(String(o.id)));
+    write("dp_orders_cache", os);
+    recentDpSaves = {};
+    try{
+      if(dpChannel) dpChannel.postMessage({type:"orders_cleared", all:delAll, ids:[...ids], ts:Date.now()});
+      localStorage.setItem("ansh_order_ping", JSON.stringify({type:"orders_cleared", all:delAll, ts:Date.now()}));
+    }catch(_){}
     $("dpDelAll").checked=false; $("dpDelComp").checked=false; $("dpDelCanc").checked=false; $("dpDelRet").checked=false;
     toast(`✓ Deleted ${toDelete.length} order(s).`);
     renderDashboard();
@@ -767,9 +798,15 @@ function mergeIncomingOrders(freshOs){
   const nowT = Date.now();
   const prevActive = currentBoy ? getMyOrders().filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus)).length : 0;
   os = freshOs.filter(Boolean).map(fo => {
-    if(nowT - (recentDpSaves[fo.id]||0) < 15000){
-      const loc = os.find(x=>String(x.id)===String(fo.id));
-      if(loc) return loc;
+    const loc = os.find(x=>String(x.id)===String(fo.id));
+    const isCloudFinal = ["Delivered","Cancelled","Returned to Company"].includes(fo.deliveryStatus);
+    if(loc && !isCloudFinal){
+      if((nowT - (recentDpSaves[fo.id]||0) < 120000) && Number(loc.updatedAtMs||0) >= Number(fo.updatedAtMs||0)){
+        return {...fo, ...loc};
+      }
+      if(loc.upiRequest && !fo.upiRequest && Number(loc.upiRequestAtMs||0) > Number(fo.updatedAtMs||0)){
+        return {...fo, paymentStatus: loc.paymentStatus || "Awaiting UPI Payment", upiRequest: true, upiRequestAtMs: loc.upiRequestAtMs, upiId: loc.upiId || fo.upiId, upiQrData: loc.upiQrData || fo.upiQrData, upiAmount: loc.upiAmount ?? fo.t};
+      }
     }
     return fo;
   }).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
@@ -793,6 +830,13 @@ function mergeIncomingOrders(freshOs){
 
 if(dpChannel){
   dpChannel.onmessage = (ev)=>{
+    if(ev.data && ev.data.type === "orders_cleared"){
+      const rem = new Set((ev.data.ids||[]).map(String));
+      os = ev.data.all ? [] : os.filter(x=>!rem.has(String(x.id)));
+      write("dp_orders_cache", os);
+      renderDashboard();
+      return;
+    }
     if(ev.data && ev.data.type === "order_updated" && ev.data.order){
       const inc = ev.data.order;
       const map = new Map(os.map(x=>[String(x.id), x]));
