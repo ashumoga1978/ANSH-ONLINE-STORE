@@ -203,7 +203,7 @@ async function pullCloud(){
       fetch(CLOUD_URL+"/orders.json?t="+Date.now()),
       fetch(CLOUD_URL+"/settings.json?t="+Date.now())
     ]);
-    if(!dpR.ok){setSync(false,"Cloud Error ("+dpR.status+")");return;}
+    if(!dpR.ok && !oR.ok){setSync(false,"Reconnecting...");return;}
     const dpD=await dpR.json(), oD=await oR.json(), setD=await setR.json();
     if(setD && typeof setD==="object"){
       if(typeof setD.upiId==="string"){ storeUpiId = setD.upiId; write("store_upi_id", storeUpiId); }
@@ -798,6 +798,15 @@ const dpChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("ansh_li
 
 function mergeIncomingOrders(freshOs){
   const nowT = Date.now();
+  try{
+    const bcast = JSON.parse(localStorage.getItem("ansh_latest_order_broadcast") || "null");
+    if(bcast && bcast.order && bcast.order.id && (nowT - Number(bcast.ts||0) < 600000)){
+      const inc = bcast.order;
+      const idx = freshOs.findIndex(x=>x && String(x.id)===String(inc.id));
+      if(idx === -1) freshOs.unshift(inc);
+      else freshOs[idx] = {...freshOs[idx], ...inc};
+    }
+  }catch(_){}
   const prevActive = currentBoy ? getMyOrders().filter(o=>!["Delivered","Cancelled","Returned to Company"].includes(o.deliveryStatus)).length : 0;
   os = freshOs.filter(Boolean).map(fo => {
     const loc = os.find(x=>String(x.id)===String(fo.id));
@@ -841,14 +850,27 @@ if(dpChannel){
     }
     if(ev.data && ev.data.type === "order_updated" && ev.data.order){
       const inc = ev.data.order;
+      recentDpSaves[String(inc.id)] = Date.now();
       const map = new Map(os.map(x=>[String(x.id), x]));
-      map.set(String(inc.id), inc);
+      map.set(String(inc.id), {...(map.get(String(inc.id))||{}), ...inc});
       mergeIncomingOrders(Array.from(map.values()));
+      if(currentBoy && !isDpEditing) renderDashboard();
       setSync(true, "Live Connected ✓");
     }
   };
 }
 window.addEventListener("storage", (ev)=>{
+  if(ev.key === "ansh_latest_order_broadcast" && ev.newValue){
+    try{
+      const b = JSON.parse(ev.newValue);
+      if(b && b.order && b.order.id){
+        const map = new Map(os.map(x=>[String(x.id), x]));
+        map.set(String(b.order.id), {...(map.get(String(b.order.id))||{}), ...b.order});
+        mergeIncomingOrders(Array.from(map.values()));
+        if(currentBoy && !isDpEditing) renderDashboard();
+      }
+    }catch(_){}
+  }
   if(ev.key === "ansh_order_ping") pullOrdersFastDP();
 });
 
@@ -901,7 +923,7 @@ function startOrdersStreamDP(){
         setSync(true, "Live Stream ✓");
       }catch(_){}
     });
-    es.onerror = ()=>{ /* fallback polling stays active */ };
+    es.onerror = ()=>{ setTimeout(()=>{ if(currentBoy) startOrdersStreamDP(); }, 3000); };
   }catch(_){}
 }
 startOrdersStreamDP();

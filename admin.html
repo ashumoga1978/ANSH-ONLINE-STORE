@@ -421,6 +421,7 @@ const DEFAULT_CATS = [
 ];
 let cats = read("cats", DEFAULT_CATS);
 let ps=read("cache_ps",[]), os=read("cache_os",[]), customers=read("cache_customers",[]), offers=read("cache_offers",[]), dps=read("cache_dps",[]), fee=read("cache_fee",40), loggedIn=false, promoIndex=0, hasShownPromo=false, activeOrderFilter='all', onlyLowStock=false;
+let stockLedger=read("stock_ledger",[]); // [{id, productId, productName, category, type: 'OPENING'|'INWARD', qty, rate, dateStr, dateISO, note}]
 let recentCustomerStockSyncAt = 0;
 let creds = read("creds", {user:"admin", pass:"admin123"});
 let storeUpiId = read("store_upi_id", ""), storeUpiQrData = read("store_upi_qr_data", "");
@@ -469,7 +470,7 @@ setInterval(()=>{if(loggedIn)slideNextPromo();},4000);
 /* CLOUD SYNC */
 async function pullAll(){
   try{
-    const [pR,oR,fR,offR,cR,dpR,catR,setR] = await Promise.all([
+    const [pR,oR,fR,offR,cR,dpR,catR,setR,slR] = await Promise.all([
       fetch(CLOUD_URL+"/products.json?t="+Date.now()),
       fetch(CLOUD_URL+"/orders.json?t="+Date.now()),
       fetch(CLOUD_URL+"/fee.json?t="+Date.now()),
@@ -477,10 +478,11 @@ async function pullAll(){
       fetch(CLOUD_URL+"/customers.json?t="+Date.now()),
       fetch(CLOUD_URL+"/delivery_persons.json?t="+Date.now()),
       fetch(CLOUD_URL+"/categories.json?t="+Date.now()),
-      fetch(CLOUD_URL+"/settings.json?t="+Date.now())
+      fetch(CLOUD_URL+"/settings.json?t="+Date.now()),
+      fetch(CLOUD_URL+"/stock_ledger.json?t="+Date.now())
     ]);
     if(!oR.ok && !pR.ok){setSync(false,"Reconnecting...");return;}
-    const pD=await pR.json(), oD=await oR.json(), fD=await fR.json(), offD=await offR.json(), cD=await cR.json(), dpD=await dpR.json(), catD=await catR.json(), setD=await setR.json();
+    const pD=await pR.json(), oD=await oR.json(), fD=await fR.json(), offD=await offR.json(), cD=await cR.json(), dpD=await dpR.json(), catD=await catR.json(), setD=await setR.json(), slD=await slR.json();
     if(setD && typeof setD==="object"){
       if(typeof setD.upiId==="string"){ storeUpiId = setD.upiId; write("store_upi_id", storeUpiId); }
       if(typeof setD.upiQrData==="string"){ storeUpiQrData = setD.upiQrData; write("store_upi_qr_data", storeUpiQrData); }
@@ -506,6 +508,16 @@ async function pullAll(){
     offers = offD && typeof offD==="object" ? Object.values(offD) : [];
     customers = cD && typeof cD==="object" ? Object.values(cD) : [];
     dps = dpD && typeof dpD==="object" ? Object.values(dpD) : [];
+    const cloudSl = slD && typeof slD==="object" ? Object.values(slD) : [];
+    if(cloudSl.length){
+      const slMap = new Map();
+      stockLedger.forEach(x=>{ if(x && x.id) slMap.set(String(x.id), x); });
+      cloudSl.forEach(x=>{ if(x && x.id) slMap.set(String(x.id), x); });
+      stockLedger = Array.from(slMap.values()).sort((a,b)=>String(b.dateISO||"").localeCompare(String(a.dateISO||"")));
+      write("stock_ledger", stockLedger);
+    }
+    ensureInitialStockLedger();
+    mergePinnedAndBroadcastOrders();
     write("cache_ps", ps); write("cache_os", os); write("cache_customers", customers); write("cache_offers", offers); write("cache_dps", dps); write("cache_fee", fee);
     if(loggedIn){
       if(prevAdminOrderCount !== null && os.length > prevAdminOrderCount){
@@ -520,7 +532,8 @@ async function pullAll(){
           }
         });
       }
-      prevAdminOrderCount = os.length;
+      mergePinnedAndBroadcastOrders();
+    prevAdminOrderCount = os.length;
       os.forEach(o=>{ prevAdminOrderSigs[o.id] = `${o.deliveryStatus||""}|${o.paymentStatus||""}`; });
       if(!isAnyDropdownActive()){
         renderAll();
@@ -819,6 +832,56 @@ $("addCatBtn").addEventListener("click", async ()=>{
   }catch(e){ toast("Saved locally; cloud sync pending."); }
 });
 
+
+function recordStockMovement(prod, type, qty, note){
+  const qNum = Number(qty || 0);
+  if(!prod || !qNum) return;
+  const now = new Date();
+  const entry = {
+    id: "SL" + Date.now() + Math.floor(10 + Math.random()*89),
+    productId: String(prod.id ?? prod.n),
+    productName: String(prod.n || "Product"),
+    category: String(prod.c || "Other"),
+    type: type, // "OPENING" or "INWARD"
+    qty: qNum,
+    rate: Number(prod.p || 0),
+    dateStr: now.toLocaleString("en-IN"),
+    dateISO: now.toISOString(),
+    note: note || ""
+  };
+  stockLedger.unshift(entry);
+  write("stock_ledger", stockLedger);
+  fetch(CLOUD_URL + "/stock_ledger/" + entry.id + ".json", {
+    method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(entry)
+  }).catch(()=>{});
+}
+
+function ensureInitialStockLedger(){
+  if(stockLedger.length || !ps.length) return;
+  const soldMap = getSoldQtyMap();
+  const now = new Date();
+  ps.forEach(p=>{
+    const curS = Number(p.s || 0);
+    const sold = Number(soldMap[String(p.id)] || 0);
+    const openQty = curS + sold;
+    if(openQty > 0){
+      stockLedger.push({
+        id: "SL_INIT_" + p.id,
+        productId: String(p.id),
+        productName: String(p.n || "Product"),
+        category: String(p.c || "Other"),
+        type: "OPENING",
+        qty: openQty,
+        rate: Number(p.p || 0),
+        dateStr: p.createdAt || now.toLocaleString("en-IN"),
+        dateISO: now.toISOString(),
+        note: "Opening stock snapshot"
+      });
+    }
+  });
+  write("stock_ledger", stockLedger);
+}
+
 function getSoldQtyMap(){
   const sold = {};
   os.forEach(o=>{
@@ -912,7 +975,7 @@ function renderProducts(){
             Price: <b>${money(priceNum)}</b> ·
             Actual Stock: <b style="color:${stockNum<=0?"#dc2626":stockNum<=5?"#d97706":"#059669"}">${stockNum}</b> ·
             Sold: <b style="color:#4f46e5">${soldCnt}</b> ·
-            Value: <b>${money(priceNum*stockNum)}</b>
+            Balance Stock: <b>${stockNum}</b> · Balance Stock - Value: <b>${money(priceNum*stockNum)}</b>
           </div>
           ${p.specs ? `<div class="muted" style="font-size:11px;margin-top:2px">Specs: ${esc(p.specs)}</div>` : ""}
         </div>
@@ -963,7 +1026,9 @@ $("addProdBtn").addEventListener("click",async()=>{
   const camFile = $("pCamera").files[0];
   const galFile = $("pImage").files[0];
   const image = await fileToDataUrl(camFile || galFile);
-  ps.unshift({id:Date.now(),n,c,p,s:isNaN(s)?10:s,e,specs,image});
+  const newProdObj = {id:Date.now(),n,c,p,s:isNaN(s)?10:s,e,specs,image,createdAt:new Date().toLocaleString("en-IN")};
+  ps.unshift(newProdObj);
+  recordStockMovement(newProdObj, "OPENING", newProdObj.s, "Initial opening stock");
   recentProductSaveAt = Date.now();
   await fetch(CLOUD_URL+"/products.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ps)});
   $("pName").value="";$("pPrice").value="";$("pStock").value="";$("pEmoji").value="";$("pSpecs").value="";$("pImage").value="";$("pCamera").value="";
@@ -980,7 +1045,12 @@ $("saveEditProdBtn").addEventListener("click",async()=>{
   const camFile=$("epCamera").files[0], galFile=$("epImage").files[0];
   let image=ps[idx].image||"";
   if(camFile||galFile) image=await fileToDataUrl(camFile||galFile);
-  ps[idx]={...ps[idx],n,c,p,s:isNaN(s)?0:s,e,specs,image};
+  const prevStock = Number(ps[idx].s || 0);
+  const nextStock = isNaN(s) ? 0 : s;
+  ps[idx]={...ps[idx],n,c,p,s:nextStock,e,specs,image};
+  if(nextStock > prevStock){
+    recordStockMovement(ps[idx], "INWARD", nextStock - prevStock, "Stock added / inward");
+  }
   recentProductSaveAt = Date.now();
   await fetch(CLOUD_URL+"/products.json",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(ps)});
   $("editProdModal").classList.add("hidden");
@@ -1169,6 +1239,44 @@ function getReportDataset(key){
   if(key==="cancelled_orders") return {title:"Cancelled Orders Report", cols:orderCols, rows:os.filter(o=>o.deliveryStatus==="Cancelled").map(orderRow)};
   if(key==="inventory") return {title:"Product Inventory Report", cols:["ID","Product Name","Category","Price (INR)","Stock","Stock Status"], rows:ps.map(p=>[p.id, p.n||"", p.c||"", p.p||0, p.s||0, Number(p.s)<=5?"LOW STOCK":"In Stock"])};
   if(key==="delivery_persons") return {title:"Delivery Persons Directory", cols:["Name","Contact","Aadhaar No.","Address","Added Date","Soft Copy Uploaded"], rows:dps.map(d=>[d.name||"", d.phone||"", d.aadhaar||"", d.address||"", d.createdAt||"", d.declSoftCopy?"Yes":"No"])};
+  if(key==="stock_summary"){
+    ensureInitialStockLedger();
+    const soldMap = getSoldQtyMap();
+    const rows = ps.map(p=>{
+      const pid = String(p.id);
+      const entries = stockLedger.filter(e => String(e.productId) === pid || String(e.productName) === String(p.n));
+      const opening = entries.filter(e=>e.type==="OPENING").reduce((a,e)=>a+Number(e.qty||0),0);
+      const inward = entries.filter(e=>e.type==="INWARD").reduce((a,e)=>a+Number(e.qty||0),0);
+      const totalStock = (opening || inward) ? (opening + inward) : Number(p.s||0);
+      const sold = Number(soldMap[pid] || 0);
+      const balance = Number(p.s || 0);
+      const rate = Number(p.p || 0);
+      return [p.n||"", p.c||"Other", opening, inward, totalStock, sold, balance, rate, balance*rate];
+    });
+    return {
+      title:"Complete Stock Summary (Opening, Inward, Total, Sold & Balance)",
+      cols:["Product Name","Category","Opening Stock","Stock Inward (Added)","Total Stock","Sold Units","Balance Stock","Rate (INR)","Balance Stock Value (INR)"],
+      rows
+    };
+  }
+  if(key==="stock_movements"){
+    ensureInitialStockLedger();
+    const rows = stockLedger.map(e=>[
+      e.dateStr || "",
+      e.productName || "",
+      e.category || "Other",
+      e.type || "INWARD",
+      Number(e.qty || 0),
+      Number(e.rate || 0),
+      Number(e.qty || 0) * Number(e.rate || 0),
+      e.note || ""
+    ]);
+    return {
+      title:"Stock Inward & Opening Date-Wise Log",
+      cols:["Date & Time","Product Name","Category","Entry Type","Qty Added","Rate (INR)","Value (INR)","Notes"],
+      rows
+    };
+  }
   if(key==="delivery_ledger") return {title:"Delivery Ledger & Settlement Report", cols:["Order ID","Date","Products","Delivery Person","Delivery Charge Payable (INR)","Customer Payment to Deposit (INR)","Payment Mode","Order Status","Settlement"], rows:getFilteredLedgerOrders().map(o=>[o.id, o.deliveredAt||o.createdAt||"", (o.items||[]).map(i=>(i.name||"Item")+" x"+(i.q||1)).join(" | "), o.deliveryBoyName||"Unassigned", o.deliveryBoyCharge??o.deliveryFee??0, o.t||0, o.payment||"", o.deliveryStatus||"", o.settlementStatus||"Pending"])};
   return null;
 }
@@ -1208,7 +1316,9 @@ function renderReports(){
     {key:"cancelled_orders", icon:"❌", title:"Cancelled Orders", desc:`${os.filter(o=>o.deliveryStatus==="Cancelled").length} cancelled orders`},
     {key:"inventory", icon:"🏷️", title:"Inventory & Low Stock", desc:`${ps.length} products (${ps.filter(p=>Number(p.s)<=5).length} low stock)`},
     {key:"delivery_persons", icon:"🚚", title:"Delivery Persons List", desc:`${dps.length} registered delivery partners with Aadhaar & address`},
-    {key:"delivery_ledger", icon:"💰", title:"Delivery Charges & Cash Ledger", desc:`Charges payable & customer payments to deposit in company`}
+    {key:"delivery_ledger", icon:"💰", title:"Delivery Charges & Cash Ledger", desc:`Charges payable & customer payments to deposit in company`},
+    {key:"stock_summary", icon:"📋", title:"Stock Summary (Opening / Inward / Total)", desc:`Opening stock, stock added, total stock, sold & balance value per product`},
+    {key:"stock_movements", icon:"🗓️", title:"Stock Inward Date-Wise Log", desc:`Exact date & time when each stock entry was opened or added (${stockLedger.length} entries)`}
   ];
   $("reportGrid").innerHTML = defs.map(d=>`
     <div class="report-card">
@@ -1390,6 +1500,8 @@ $("admClearHistBtn").addEventListener("click", async ()=>{
     write("cache_os", os);
     recentOrderSaves = {};
     orderDrafts = {};
+    pinnedOrders = {};
+    write("pinned_orders", {});
     prevAdminOrderCount = os.length;
 
     try{
@@ -1658,11 +1770,57 @@ if(anshChannel){
     }
   };
 }
+let pinnedOrders = read("pinned_orders", {}); // {orderId: {order, ts}}
+function mergePinnedAndBroadcastOrders(){
+  const nowT = Date.now();
+  try{
+    const bcast = JSON.parse(localStorage.getItem("ansh_latest_order_broadcast") || "null");
+    if(bcast && bcast.order && bcast.order.id){
+      const oid = String(bcast.order.id);
+      const bTs = Number(bcast.ts || Date.now());
+      if(nowT - bTs < 600000){
+        pinnedOrders[oid] = {order: bcast.order, ts: bTs};
+        write("pinned_orders", pinnedOrders);
+      }
+    }
+  }catch(_){}
+  let changed = false;
+  Object.entries(pinnedOrders || {}).forEach(([oid, entry])=>{
+    if(!entry || !entry.order) return;
+    const cloudOrd = os.find(o => String(o.id) === oid);
+    if(cloudOrd){
+      if(["Delivered","Cancelled","Returned to Company"].includes(cloudOrd.deliveryStatus)){
+        delete pinnedOrders[oid];
+        write("pinned_orders", pinnedOrders);
+        return;
+      }
+      if(nowT - Number(entry.ts||0) > 120000){
+        delete pinnedOrders[oid];
+        write("pinned_orders", pinnedOrders);
+      }
+      return;
+    }
+    if(nowT - Number(entry.ts||0) < 600000){
+      os.unshift(entry.order);
+      changed = true;
+    }
+  });
+  if(changed){
+    const map = new Map();
+    os.forEach(o=>{ if(o && o.id) map.set(String(o.id), o); });
+    os = Array.from(map.values()).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
+    write("cache_os", os);
+  }
+  return changed;
+}
 function ingestBroadcastOrder(payload){
   if(!payload || !payload.order || !payload.order.id) return;
   const inc = payload.order;
   const oid = String(inc.id);
+  const tsNow = Number(payload.ts || Date.now());
   recentOrderSaves[oid] = Date.now();
+  pinnedOrders[oid] = {order: inc, ts: tsNow};
+  write("pinned_orders", pinnedOrders);
   const idx = os.findIndex(o => String(o.id) === oid);
   if(idx === -1) os.unshift(inc);
   else os[idx] = {...os[idx], ...inc};
