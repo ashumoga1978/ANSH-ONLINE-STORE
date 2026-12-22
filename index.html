@@ -702,6 +702,12 @@ function checkout(){
   // 2. INSTANT UI update: close cart, save locally, show notification & open My Orders immediately!
   recentCustOrderIds[orderId] = Date.now();
   os.unshift(newOrder);
+  try{
+    const tsInst = Date.now();
+    if(custChannel) custChannel.postMessage({type:"order_updated", id:String(orderId), order:newOrder, ts:tsInst});
+    localStorage.setItem("ansh_latest_order_broadcast", JSON.stringify({id:String(orderId), order:newOrder, ts:tsInst}));
+    localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(orderId), ts:tsInst}));
+  }catch(_){}
   basket = [];
   write("orders", os);
   write("products", ps);
@@ -729,8 +735,10 @@ function checkout(){
         write("pending_order_queue", pendingOrderQueue);
         setSyncStatus(true, "Order Synced Live ✓");
         try{
-          if(custChannel) custChannel.postMessage({type:"order_updated", id:String(orderId), order:newOrder, ts:Date.now()});
-          localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(orderId), ts:Date.now()}));
+          const tsNow = Date.now();
+          if(custChannel) custChannel.postMessage({type:"order_updated", id:String(orderId), order:newOrder, ts:tsNow});
+          localStorage.setItem("ansh_latest_order_broadcast", JSON.stringify({id:String(orderId), order:newOrder, ts:tsNow}));
+          localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(orderId), ts:tsNow}));
         }catch(_){}
         recentCustStockSaveAt = Date.now();
         const stockPatch = {};

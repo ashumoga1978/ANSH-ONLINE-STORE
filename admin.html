@@ -1468,6 +1468,14 @@ let lastClearedTs = 0;
 async function pullOrdersFast(){
   if(!loggedIn) return;
   try{
+    try{
+      const bcast = JSON.parse(localStorage.getItem("ansh_latest_order_broadcast") || "null");
+      if(bcast && bcast.order && bcast.order.id && (Date.now() - Number(bcast.ts||0) < 180000)){
+        if(!os.some(o => String(o.id) === String(bcast.order.id))){
+          ingestBroadcastOrder(bcast);
+        }
+      }
+    }catch(_){}
     const ping = JSON.parse(localStorage.getItem("ansh_order_ping") || "null");
     if(ping && ping.type==="orders_cleared" && Number(ping.ts||0) > lastClearedTs){
       lastClearedTs = Number(ping.ts||0);
@@ -1475,7 +1483,7 @@ async function pullOrdersFast(){
     }
   }catch(_){}
   try{
-    const oR = await fetch(CLOUD_URL+"/orders.json?t="+Date.now());
+    const oR = await fetch(CLOUD_URL+"/orders.json?t="+Date.now(), {cache:"no-store", headers:{"Cache-Control":"no-cache"}});
     if(!oR.ok) return;
     const oD = await oR.json();
     const freshOs = oD && typeof oD==="object" ? Object.values(oD) : [];
@@ -1650,7 +1658,24 @@ if(anshChannel){
     }
   };
 }
+function ingestBroadcastOrder(payload){
+  if(!payload || !payload.order || !payload.order.id) return;
+  const inc = payload.order;
+  const oid = String(inc.id);
+  recentOrderSaves[oid] = Date.now();
+  const idx = os.findIndex(o => String(o.id) === oid);
+  if(idx === -1) os.unshift(inc);
+  else os[idx] = {...os[idx], ...inc};
+  os.sort((a,b) => Number(b.createdAtMs||0) - Number(a.createdAtMs||0));
+  write("cache_os", os);
+  if(loggedIn && !isEditingOrder && !isAnyDropdownActive("ordersList") && Object.keys(orderDrafts).length === 0){
+    renderAll();
+  }
+}
 window.addEventListener("storage", (ev) => {
+  if(ev.key === "ansh_latest_order_broadcast" && ev.newValue){
+    try{ ingestBroadcastOrder(JSON.parse(ev.newValue)); }catch(_){}
+  }
   if(ev.key === "ansh_order_ping") pullOrdersFast();
 });
 startOrdersStreamAdm();
