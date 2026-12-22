@@ -1,0 +1,22 @@
+{
+  "name": "ANSH Delivery Partner",
+  "short_name": "ANSH Delivery",
+  "description": "Moga - Live Assigned Orders & Settlement App for Delivery Partners",
+  "start_url": "/ANSH-ONLINE-STORE/delivery.html",
+  "scope": "/ANSH-ONLINE-STORE/",
+  "display": "standalone",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
