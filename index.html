@@ -283,6 +283,7 @@ function getDeliveryFeeForKm(km){
 let savedProfile = read("customer_profile", null);
 
 let recentCustOrderIds = {};
+let pendingOrderQueue = read("pending_order_queue", {}); // {orderId: newOrder} — auto-retry if cloud PUT fails
 let activeUpiOrders = read("active_upi_orders", {}); // {orderId: {upiId, upiQrData, upiAmount, upiRequestAtMs}}
 let prevOrderStatuses = {};
 function playAlertBeep(){
@@ -359,7 +360,10 @@ async function pullFromCloud(){
       }
       mergedMap[String(o.id)] = o;
     });
-    os.forEach(lo=>{ if(nowT-(recentCustOrderIds[lo.id]||0)<60000 && !mergedMap[String(lo.id)]) mergedMap[String(lo.id)]=lo; });
+    Object.values(pendingOrderQueue || {}).forEach(qo=>{
+      if(qo && qo.id && !mergedMap[String(qo.id)]) mergedMap[String(qo.id)] = qo;
+    });
+    os.forEach(lo=>{ if(nowT-(recentCustOrderIds[lo.id]||0)<120000 && !mergedMap[String(lo.id)]) mergedMap[String(lo.id)]=lo; });
     os = Object.values(mergedMap).sort((a,b)=>Number(b.createdAtMs||0)-Number(a.createdAtMs||0));
     if(typeof fData==="number") fee=fData;
     offers = offData && typeof offData==="object" ? Object.values(offData).filter(x=>x && x.active!==false) : [];
@@ -685,26 +689,44 @@ function checkout(){
   statusBox(true, "Order Placed Successfully!", `Your Order #${orderId} (${money(newOrder.t)}) has been placed. You can track it live in My Orders.`);
   isPlacingOrder = false;
 
-  // 3. Sync order FIRST (tiny JSON -> arrives in Admin App instantly!), then update stock separately
+  // 3. Queue order for auto-retry + sync FIRST (tiny JSON -> arrives in Admin App instantly!)
+  pendingOrderQueue[String(orderId)] = newOrder;
+  write("pending_order_queue", pendingOrderQueue);
   setSyncStatus(true, "Sending Order...");
   const saveOrderToCloud = () => fetch(CLOUD_URL + "/orders/" + orderId + ".json", {
-    method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(newOrder)
+    method: "PUT", cache: "no-store",
+    headers: {"Content-Type":"application/json", "Cache-Control":"no-cache"},
+    body: JSON.stringify(newOrder)
   });
-  saveOrderToCloud().then(r1 => {
-    if(r1 && r1.ok){
-      setSyncStatus(true, "Order Synced Live ✓");
-      // Update product stock separately so large product images never block the order
-      fetch(CLOUD_URL + "/products.json", {
-        method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(ps)
-      }).catch(() => {});
-    } else {
-      setTimeout(() => saveOrderToCloud().catch(() => {}), 1500);
-      setSyncStatus(false, "Retrying Order Sync...");
-    }
-  }).catch(() => {
-    setSyncStatus(false, "Offline — Retrying...");
-    setTimeout(() => saveOrderToCloud().catch(() => {}), 1500);
-  });
+  const attemptSave = (retriesLeft) => {
+    saveOrderToCloud().then(r1 => {
+      if(r1 && r1.ok){
+        delete pendingOrderQueue[String(orderId)];
+        write("pending_order_queue", pendingOrderQueue);
+        setSyncStatus(true, "Order Synced Live ✓");
+        try{
+          if(custChannel) custChannel.postMessage({type:"order_updated", id:String(orderId), order:newOrder, ts:Date.now()});
+          localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(orderId), ts:Date.now()}));
+        }catch(_){}
+        fetch(CLOUD_URL + "/products.json", {
+          method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(ps)
+        }).catch(() => {});
+      } else if(retriesLeft > 0){
+        setSyncStatus(false, "Retrying Order Sync...");
+        setTimeout(() => attemptSave(retriesLeft - 1), 1500);
+      } else {
+        setSyncStatus(false, "Queued — Auto-Retry");
+      }
+    }).catch(() => {
+      if(retriesLeft > 0){
+        setSyncStatus(false, "Offline — Retrying...");
+        setTimeout(() => attemptSave(retriesLeft - 1), 1500);
+      } else {
+        setSyncStatus(false, "Queued — Auto-Retry");
+      }
+    });
+  };
+  attemptSave(4);
 }
 
 function renderOrders(){
@@ -849,6 +871,28 @@ $("custClearHistBtn").addEventListener("click", async ()=>{
   }catch(e){ statusBox(false,"Delete Failed",e.message); }
 });
 
+
+
+async function flushPendingOrderQueue(){
+  const entries = Object.entries(pendingOrderQueue || {});
+  if(!entries.length || !CLOUD_URL) return;
+  for(const [oid, ord] of entries){
+    if(!ord) continue;
+    try{
+      const r = await fetch(CLOUD_URL + "/orders/" + encodeURIComponent(oid) + ".json", {
+        method: "PUT", cache: "no-store",
+        headers: {"Content-Type":"application/json", "Cache-Control":"no-cache"},
+        body: JSON.stringify(ord)
+      });
+      if(r.ok){
+        delete pendingOrderQueue[oid];
+        write("pending_order_queue", pendingOrderQueue);
+        setSync(true, "Live Connected ✓");
+      }
+    }catch(_){}
+  }
+}
+setInterval(flushPendingOrderQueue, 4000);
 
 </script>
 </body>

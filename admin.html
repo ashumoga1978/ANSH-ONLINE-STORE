@@ -467,7 +467,7 @@ async function pullAll(){
       fetch(CLOUD_URL+"/categories.json?t="+Date.now()),
       fetch(CLOUD_URL+"/settings.json?t="+Date.now())
     ]);
-    if(!pR.ok){setSync(false,"Cloud Error ("+pR.status+")");return;}
+    if(!oR.ok && !pR.ok){setSync(false,"Reconnecting...");return;}
     const pD=await pR.json(), oD=await oR.json(), fD=await fR.json(), offD=await offR.json(), cD=await cR.json(), dpD=await dpR.json(), catD=await catR.json(), setD=await setR.json();
     if(setD && typeof setD==="object"){
       if(typeof setD.upiId==="string"){ storeUpiId = setD.upiId; write("store_upi_id", storeUpiId); }
@@ -1484,6 +1484,102 @@ window.addEventListener("error", function(ev){
   pullAll();
 })();
 
+
+
+/* ADMIN SSE STREAM + STORAGE CLEAR SYNC */
+let admEventSource = null;
+function startOrdersStreamAdm(){
+  if(!("EventSource" in window)) return;
+  try{
+    if(admEventSource) admEventSource.close();
+    const es = new EventSource(CLOUD_URL + "/orders.json");
+    admEventSource = es;
+    const applyStreamOrder = (key, val) => {
+      if(!key) return;
+      const cleanKey = String(key).replace(/^\/+|\/+$/g, "").split("/")[0];
+      if(!cleanKey) return;
+      if(val === null){
+        os = os.filter(o => String(o.id) !== cleanKey);
+        write("cache_os", os);
+        if(loggedIn) renderAll();
+        return;
+      }
+      if(typeof val !== "object") return;
+      const nowT = Date.now();
+      const localOrd = os.find(o => String(o.id) === cleanKey);
+      const localSaveAt = recentOrderSaves[cleanKey] || 0;
+      const mergedVal = (localOrd && (nowT - localSaveAt < 60000) && Number(localOrd.updatedAtMs||0) > Number(val.updatedAtMs||0))
+        ? localOrd
+        : {...(localOrd||{}), ...val, id: val.id || cleanKey};
+      const idx = os.findIndex(o => String(o.id) === cleanKey);
+      if(idx === -1) os.unshift(mergedVal);
+      else os[idx] = mergedVal;
+      os.sort((a,b) => Number(b.createdAtMs||0) - Number(a.createdAtMs||0));
+      write("cache_os", os);
+      if(loggedIn && !isEditingOrder && !isAnyDropdownActive("ordersList") && Object.keys(orderDrafts).length === 0){
+        renderAll();
+      }
+      setSync(true, "Live Stream ✓");
+    };
+    es.addEventListener("put", (e) => {
+      try{
+        const p = JSON.parse(e.data);
+        if(!p) return;
+        if(p.path === "/" && p.data && typeof p.data === "object"){
+          const list = Object.entries(p.data).map(([k,v]) => v ? {...v, id: v.id || k} : null).filter(Boolean);
+          const nowT = Date.now();
+          os = list.map(fo => {
+            const loc = os.find(x => String(x.id) === String(fo.id));
+            if(loc && (nowT - (recentOrderSaves[fo.id]||0) < 60000) && Number(loc.updatedAtMs||0) >= Number(fo.updatedAtMs||0)) return loc;
+            return fo;
+          }).sort((a,b) => Number(b.createdAtMs||0) - Number(a.createdAtMs||0));
+          write("cache_os", os);
+          if(loggedIn && !isEditingOrder && !isAnyDropdownActive("ordersList") && Object.keys(orderDrafts).length === 0) renderAll();
+          setSync(true, "Live Stream ✓");
+        } else {
+          applyStreamOrder(p.path, p.data);
+        }
+      }catch(_){}
+    });
+    es.addEventListener("patch", (e) => {
+      try{
+        const p = JSON.parse(e.data);
+        if(!p || !p.data || typeof p.data !== "object") return;
+        if(p.path === "/"){
+          Object.entries(p.data).forEach(([k,v]) => applyStreamOrder(k, v));
+        } else {
+          const cleanKey = String(p.path).replace(/^\/+|\/+$/g, "").split("/")[0];
+          const prev = os.find(o => String(o.id) === cleanKey) || {id: cleanKey};
+          applyStreamOrder(cleanKey, {...prev, ...p.data});
+        }
+      }catch(_){}
+    });
+    es.onerror = () => { /* polling fallback remains active */ };
+  }catch(_){}
+}
+if(anshChannel){
+  anshChannel.onmessage = (ev) => {
+    if(!ev.data) return;
+    if(ev.data.type === "orders_cleared"){
+      const rem = new Set((ev.data.ids||[]).map(String));
+      os = ev.data.all ? [] : os.filter(o => !rem.has(String(o.id)));
+      write("cache_os", os);
+      if(loggedIn) renderAll();
+    } else if(ev.data.type === "order_updated" && ev.data.order){
+      const inc = ev.data.order;
+      recentOrderSaves[String(inc.id)] = Date.now();
+      const idx = os.findIndex(o => String(o.id) === String(inc.id));
+      if(idx === -1) os.unshift(inc);
+      else os[idx] = {...os[idx], ...inc};
+      write("cache_os", os);
+      if(loggedIn && !isEditingOrder && !isAnyDropdownActive("ordersList") && Object.keys(orderDrafts).length === 0) renderAll();
+    }
+  };
+}
+window.addEventListener("storage", (ev) => {
+  if(ev.key === "ansh_order_ping") pullOrdersFast();
+});
+startOrdersStreamAdm();
 </script>
 </body>
 </html>

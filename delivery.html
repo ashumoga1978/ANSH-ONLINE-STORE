@@ -179,7 +179,8 @@ function playAlertBeep(){
 
 
 let recentDpSaves = {};
-let dpDrafts = {}; // {orderId: payMode} — preserves dropdown selection across live syncs!
+let dpDrafts = {}; // {orderId: payMode}
+let pendingDpPatchQueue = read("pending_dp_patch_queue", {}); // {orderId: patchPayload}
 let isDpEditing = false;
 
 let dps=read("dp_cache",[]), os=read("dp_orders_cache",[]), currentBoy=read("logged_boy", null), generatedOtp="", activeFilter="active";
@@ -653,9 +654,10 @@ function renderDashboard(){
         deliveryBoyPhone: updated.deliveryBoyPhone,
         updatedAtMs: updated.updatedAtMs
       };
+      pendingDpPatchQueue[String(id)] = patchData; write("pending_dp_patch_queue", pendingDpPatchQueue);
       const sendPatch = () => fetch(CLOUD_URL+"/orders/"+id+".json",{
-        method:"PATCH",
-        headers:{"Content-Type":"application/json"},
+        method:"PATCH", cache:"no-store",
+        headers:{"Content-Type":"application/json", "Cache-Control":"no-cache"},
         body:JSON.stringify(patchData)
       });
       sendPatch().then(res=>{
@@ -904,6 +906,28 @@ function startOrdersStreamDP(){
 }
 startOrdersStreamDP();
 
+
+
+async function flushPendingDpQueue(){
+  const entries = Object.entries(pendingDpPatchQueue || {});
+  if(!entries.length || !CLOUD_URL) return;
+  for(const [oid, payload] of entries){
+    if(!payload) continue;
+    try{
+      const r = await fetch(CLOUD_URL + "/orders/" + encodeURIComponent(oid) + ".json", {
+        method: "PATCH", cache: "no-store",
+        headers: {"Content-Type":"application/json", "Cache-Control":"no-cache"},
+        body: JSON.stringify(payload)
+      });
+      if(r.ok){
+        delete pendingDpPatchQueue[oid];
+        write("pending_dp_patch_queue", pendingDpPatchQueue);
+        setSync(true, "Live Connected ✓");
+      }
+    }catch(_){}
+  }
+}
+setInterval(flushPendingDpQueue, 4000);
 
 </script>
 </body>
