@@ -124,6 +124,14 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px
       <div class="stat-box"><div class="muted">Active Offers</div><div id="stOffers" class="stat-num">0</div></div>
     </div>
 
+    <div class="card" style="padding:13px">
+      <div class="row" style="justify-content:space-between;margin-bottom:6px">
+        <b style="color:#312e81;font-size:14px">📦 Dashboard — Category-Wise Stock Summary</b>
+        <span id="dashLowStockBadge" class="pill" style="background:#fef3c7;color:#92400e">Low/Out Stock: 0</span>
+      </div>
+      <div id="dashCatStockGrid" class="stock-grid" style="margin:6px 0 0"></div>
+    </div>
+
     <div class="tabs">
       <button class="tab active" data-tab="orders" type="button">📦 Live Orders</button>
       <button class="tab" data-tab="products" type="button">🛍️ Products</button>
@@ -186,7 +194,10 @@ th,td{text-align:left;padding:8px;border-bottom:1px solid #e2e8f0;font-size:12px
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:8px">
           <h3 style="margin:0">Product Catalog</h3>
-          <input id="prodSearch" placeholder="🔍 Search catalog..." style="padding:7px 11px;border:1px solid #cbd5e1;border-radius:9px;min-width:180px">
+          <div class="row">
+            <button id="lowStockFilterBtn" type="button" class="secondary" style="padding:6px 11px;font-size:12px">⚠️ Low / Out Stock Only</button>
+            <input id="prodSearch" placeholder="🔍 Search catalog..." style="padding:7px 11px;border:1px solid #cbd5e1;border-radius:9px;min-width:180px">
+          </div>
         </div>
         <div id="productsList"></div>
       </div>
@@ -409,7 +420,8 @@ const DEFAULT_CATS = [
   {name:"Other", icon:"📦"}
 ];
 let cats = read("cats", DEFAULT_CATS);
-let ps=read("cache_ps",[]), os=read("cache_os",[]), customers=read("cache_customers",[]), offers=read("cache_offers",[]), dps=read("cache_dps",[]), fee=read("cache_fee",40), loggedIn=false, promoIndex=0, hasShownPromo=false, activeOrderFilter='all';
+let ps=read("cache_ps",[]), os=read("cache_os",[]), customers=read("cache_customers",[]), offers=read("cache_offers",[]), dps=read("cache_dps",[]), fee=read("cache_fee",40), loggedIn=false, promoIndex=0, hasShownPromo=false, activeOrderFilter='all', onlyLowStock=false;
+let recentCustomerStockSyncAt = 0;
 let creds = read("creds", {user:"admin", pass:"admin123"});
 let storeUpiId = read("store_upi_id", ""), storeUpiQrData = read("store_upi_qr_data", "");
 const DEFAULT_SLABS = [
@@ -569,6 +581,7 @@ function renderAll(){
   $("stCusts").textContent=customers.length;
   $("stProds").textContent=ps.length;
   $("stOffers").textContent=offers.filter(o=>o&&o.active!==false).length;
+  renderDashCatStock();
   renderAdmSlabs();
   renderOrders(); renderProducts(); renderDelivery(); renderOffers(); renderReports(); renderAdmUpiSettings();
 }
@@ -818,6 +831,40 @@ function getSoldQtyMap(){
   return sold;
 }
 
+
+function renderDashCatStock(){
+  const grid = $("dashCatStockGrid");
+  const badge = $("dashLowStockBadge");
+  if(!grid) return;
+  const map = {};
+  let alertItems = 0;
+  ps.forEach(p=>{
+    const c = p.c || "Other";
+    const s = Number(p.s || 0);
+    if(s <= 5) alertItems++;
+    if(!map[c]) map[c] = {items:0, units:0, low:0, out:0};
+    map[c].items += 1;
+    map[c].units += s;
+    if(s <= 0) map[c].out += 1;
+    else if(s <= 5) map[c].low += 1;
+  });
+  if(badge){
+    badge.textContent = `Low/Out Stock: ${alertItems}`;
+    badge.style.background = alertItems > 0 ? "#fee2e2" : "#dcfce7";
+    badge.style.color = alertItems > 0 ? "#991b1b" : "#166534";
+  }
+  const entries = Object.entries(map);
+  grid.innerHTML = entries.map(([catName, info])=>{
+    const borderCol = info.out > 0 ? "#ef4444" : (info.low > 0 ? "#f59e0b" : "#e2e8f0");
+    const bgCol = info.out > 0 ? "#fef2f2" : (info.low > 0 ? "#fffbeb" : "#f8fafc");
+    return `<div class="stock-card" style="border-color:${borderCol};background:${bgCol}">
+      <div style="font-size:12px;font-weight:800;color:#1e293b">${esc(catName)}</div>
+      <b style="margin-top:4px">${info.units}</b>
+      <span>${info.items} items${info.out?` · <b style="color:#dc2626">${info.out} OUT</b>`:""}${info.low?` · <b style="color:#d97706">${info.low} LOW</b>`:""}</span>
+    </div>`;
+  }).join("") || `<div class="muted">No products in catalog yet.</div>`;
+}
+
 function renderProducts(){
   syncCategoryDropdowns();
   const soldMap = getSoldQtyMap();
@@ -845,18 +892,22 @@ function renderProducts(){
   $("catStockBreakdown").innerHTML = "<b>Category-wise Stock:</b> " + (Object.entries(byCat).map(([k,v])=>`${esc(k)}: <b>${v.items}</b> item${v.items>1?"s":""} (<b>${v.units}</b> units)`).join(" · ") || "No products yet.");
 
   const q = ($("prodSearch")?.value || "").trim().toLowerCase();
-  const filtered = q ? ps.filter(p=>String(p.n||"").toLowerCase().includes(q)||String(p.c||"").toLowerCase().includes(q)||String(p.specs||"").toLowerCase().includes(q)) : ps;
+  let filtered = q ? ps.filter(p=>String(p.n||"").toLowerCase().includes(q)||String(p.c||"").toLowerCase().includes(q)||String(p.specs||"").toLowerCase().includes(q)) : ps;
+  if(onlyLowStock) filtered = filtered.filter(p=>Number(p.s||0) <= 5);
 
   $("productsList").innerHTML = filtered.map(p=>{
     const stockNum = Number(p.s||0);
     const priceNum = Number(p.p||0);
     const soldCnt = (soldMap[String(p.id)] || 0) + (soldMap[String(p.n)] && !soldMap[String(p.id)] ? soldMap[String(p.n)] : 0);
+    const rowBorder = stockNum <= 0 ? "#ef4444" : (stockNum <= 5 ? "#f59e0b" : "#e2e8f0");
+    const rowBg = stockNum <= 0 ? "#fef2f2" : (stockNum <= 5 ? "#fffbeb" : "#f8fafc");
+    const stockTag = stockNum <= 0 ? `<span class="pill" style="background:#fee2e2;color:#991b1b">OUT OF STOCK</span>` : (stockNum <= 5 ? `<span class="pill" style="background:#fef3c7;color:#92400e">LOW STOCK</span>` : "");
     return `
-    <div class="row" style="justify-content:space-between;border:1px solid #e2e8f0;background:#f8fafc;border-radius:12px;padding:10px;margin:8px 0">
+    <div class="row" style="justify-content:space-between;border:1.5px solid ${rowBorder};background:${rowBg};border-radius:12px;padding:10px;margin:8px 0">
       <div class="row" style="flex:1;min-width:210px">
         ${p.image ? `<img src="${p.image}" alt="${esc(p.n)}" style="width:52px;height:52px;border-radius:10px;object-fit:contain;background:#fff;border:1px solid #cbd5e1">` : `<div style="width:52px;height:52px;border-radius:10px;background:#e0e7ff;display:grid;place-items:center;font-size:24px">${p.e||"📦"}</div>`}
         <div>
-          <b>${esc(p.n)}</b> <span class="pill">${esc(p.c)}</span>
+          <b>${esc(p.n)}</b> <span class="pill">${esc(p.c)}</span> ${stockTag}
           <div class="muted">
             Price: <b>${money(priceNum)}</b> ·
             Actual Stock: <b style="color:${stockNum<=0?"#dc2626":stockNum<=5?"#d97706":"#059669"}">${stockNum}</b> ·
@@ -898,6 +949,11 @@ function renderProducts(){
 }
 
 if($("prodSearch")) $("prodSearch").addEventListener("input", renderProducts);
+if($("lowStockFilterBtn")) $("lowStockFilterBtn").addEventListener("click", ()=>{
+  onlyLowStock = !onlyLowStock;
+  $("lowStockFilterBtn").className = onlyLowStock ? "warn" : "secondary";
+  renderProducts();
+});
 
 const fileToDataUrl = f => f ? new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result);r.readAsDataURL(f);}) : Promise.resolve("");
 
@@ -1454,6 +1510,18 @@ async function pullOrdersFast(){
       if($("cntRet")) $("cntRet").textContent=retCount;
       renderOrders();
     }
+    const pR2 = await fetch(CLOUD_URL+"/products.json?t="+Date.now(), {cache:"no-store"});
+    if(pR2.ok && Date.now() - recentProductSaveAt > 7000){
+      const pD2 = await pR2.json();
+      const nextPs = Array.isArray(pD2) ? pD2.filter(Boolean) : (pD2 && typeof pD2==="object" ? Object.values(pD2).filter(Boolean) : ps);
+      const prevSig = JSON.stringify(ps.map(x=>[x.id,x.s]));
+      const nextSig = JSON.stringify(nextPs.map(x=>[x.id,x.s]));
+      if(prevSig !== nextSig){
+        ps = nextPs;
+        write("cache_ps", ps);
+        if(!isAnyDropdownActive()) renderAll();
+      }
+    }
   }catch(e){}
 }
 
@@ -1565,6 +1633,12 @@ if(anshChannel){
       os = ev.data.all ? [] : os.filter(o => !rem.has(String(o.id)));
       write("cache_os", os);
       if(loggedIn) renderAll();
+    } else if(ev.data.type === "products_updated" && Array.isArray(ev.data.products)){
+      ps = ev.data.products;
+      recentProductSaveAt = Date.now();
+      recentCustomerStockSyncAt = Date.now();
+      write("cache_ps", ps);
+      if(loggedIn && !isAnyDropdownActive()) renderAll();
     } else if(ev.data.type === "order_updated" && ev.data.order){
       const inc = ev.data.order;
       recentOrderSaves[String(inc.id)] = Date.now();

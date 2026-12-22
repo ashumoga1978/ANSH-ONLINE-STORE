@@ -270,6 +270,8 @@ const initial=[
 ];
 
 let ps=read("products",initial), os=read("orders",[]), offers=read("offers",[]), basket=[], fee=read("fee",40);
+let psKeyMap = {}; // {productId: firebaseKey}
+let recentCustStockSaveAt = 0;
 let storeUpiId = read("store_upi_id", ""), storeUpiQrData = read("store_upi_qr_data", "");
 const DEFAULT_SLABS = [{minKm:0,maxKm:5,fee:10},{minKm:5,maxKm:10,fee:15},{minKm:10,maxKm:15,fee:20},{minKm:15,maxKm:20,fee:30}];
 let deliverySlabs = read("delivery_slabs", DEFAULT_SLABS), selectedDistKm = 5;
@@ -342,7 +344,22 @@ async function pullFromCloud(){
     }
     if(Array.isArray(catData) && catData.length) CATEGORY_LIST = catData;
     else if(catData && typeof catData==="object") CATEGORY_LIST = Object.values(catData);
-    ps = Array.isArray(pData) ? pData : (pData && typeof pData==="object" ? Object.values(pData) : ps);
+    if(Array.isArray(pData)){
+      psKeyMap = {};
+      pData.forEach((item, idx)=>{ if(item && item.id != null) psKeyMap[String(item.id)] = String(idx); });
+      if(Date.now() - recentCustStockSaveAt > 60000) ps = pData.filter(Boolean);
+    } else if(pData && typeof pData==="object"){
+      psKeyMap = {};
+      const list = [];
+      Object.entries(pData).forEach(([k, v])=>{
+        if(v && typeof v === "object"){
+          const pid = v.id != null ? String(v.id) : String(k);
+          psKeyMap[pid] = String(k);
+          list.push({...v, id: v.id ?? k});
+        }
+      });
+      if(Date.now() - recentCustStockSaveAt > 60000) ps = list;
+    }
     const freshOs = oData && typeof oData==="object" ? Object.entries(oData).map(([k,v])=>v?{...v,id:v.id||k}:null).filter(Boolean) : [];
     const nowT = Date.now();
     const mergedMap = {};
@@ -424,6 +441,12 @@ if(custChannel){
       os = ev.data.all ? [] : os.filter(x=>!rem.has(String(x.id)));
       write("orders", os);
       if(currentUser) refreshCurrentView();
+      return;
+    }
+    if(ev.data && ev.data.type === "products_updated" && Array.isArray(ev.data.products)){
+      ps = ev.data.products;
+      write("products", ps);
+      if(currentUser && !isAnyDropdownActive("scrollArea")) refreshCurrentView();
       return;
     }
     if(ev.data && ev.data.type === "order_updated" && ev.data.order){
@@ -664,7 +687,8 @@ function checkout(){
   const sub = basket.reduce((a,x) => a + ps.find(p => p.id === x.id).p * x.q, 0);
   const items = basket.map(x => { const p = ps.find(p => p.id === x.id); return {id:x.id, name:p.n, price:p.p, q:x.q}; });
   const method = $("payment").value;
-  basket.forEach(x => { const p = ps.find(p => p.id === x.id); if(p) p.s -= x.q; });
+  basket.forEach(x => { const p = ps.find(p => String(p.id) === String(x.id)); if(p) p.s = Math.max(0, Number(p.s || 0) - Number(x.q || 0)); });
+  recentCustStockSaveAt = Date.now();
   const nowMs = Date.now(), orderId = "ORD" + nowMs.toString().slice(-6) + Math.floor(10 + Math.random()*89);
   const newOrder = {
     id: orderId, n, phone: ph, address: ad, subtotal: sub,
@@ -708,8 +732,29 @@ function checkout(){
           if(custChannel) custChannel.postMessage({type:"order_updated", id:String(orderId), order:newOrder, ts:Date.now()});
           localStorage.setItem("ansh_order_ping", JSON.stringify({id:String(orderId), ts:Date.now()}));
         }catch(_){}
-        fetch(CLOUD_URL + "/products.json", {
-          method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(ps)
+        recentCustStockSaveAt = Date.now();
+        const stockPatch = {};
+        items.forEach(it => {
+          const prod = ps.find(p => String(p.id) === String(it.id));
+          const key = psKeyMap[String(it.id)];
+          if(prod && key != null){
+            stockPatch[key + "/s"] = Math.max(0, Number(prod.s || 0));
+          }
+        });
+        const syncStockPromise = Object.keys(stockPatch).length
+          ? fetch(CLOUD_URL + "/products.json", {
+              method: "PATCH", cache: "no-store",
+              headers: {"Content-Type":"application/json", "Cache-Control":"no-cache"},
+              body: JSON.stringify(stockPatch)
+            }).then(r => { if(!r.ok) return fetch(CLOUD_URL + "/products.json", {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(ps)}); })
+          : fetch(CLOUD_URL + "/products.json", {
+              method: "PUT", headers: {"Content-Type":"application/json"}, body: JSON.stringify(ps)
+            });
+        syncStockPromise.then(() => {
+          try{
+            if(custChannel) custChannel.postMessage({type:"products_updated", products:ps, ts:Date.now()});
+            localStorage.setItem("ansh_product_ping", JSON.stringify({ts:Date.now()}));
+          }catch(_){}
         }).catch(() => {});
       } else if(retriesLeft > 0){
         setSyncStatus(false, "Retrying Order Sync...");
