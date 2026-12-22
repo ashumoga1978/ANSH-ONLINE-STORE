@@ -11,7 +11,6 @@
 <title>ANSH ONLINE STORE — Delivery Partner App</title>
 <link rel="icon" type="image/png" href="logo.png">
 <link rel="apple-touch-icon" href="logo.png">
-<link rel="manifest" href="delivery-manifest.json">
 <style>
 *{box-sizing:border-box}
 body{margin:0;padding:0;height:100%;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;background:linear-gradient(135deg,#f0fdfa 0%,#eef2ff 55%,#fdf2f8 100%);color:#0f172a}
@@ -242,7 +241,7 @@ async function pullCloud(){
     setSync(true,"Live Connected ✓");
   }catch(e){setSync(false,"Reconnecting...");}
 }
-setInterval(pullCloud, 4000);
+setInterval(pullCloud, 60000);
 
 function cleanPhone10(p){
   const digits = String(p || "").replace(/\D/g, "");
@@ -792,7 +791,7 @@ async function pullOrdersFastDP(){
     mergeIncomingOrders(freshOs);
   }catch(e){}
 }
-setInterval(pullOrdersFastDP, 800);
+setInterval(pullOrdersFastDP, 30000);
 
 /* INSTANT DISPATCH: BroadcastChannel + storage ping + Firebase SSE Stream + 800ms fallback */
 const dpChannel = ("BroadcastChannel" in window) ? new BroadcastChannel("ansh_live_orders") : null;
@@ -950,7 +949,7 @@ async function flushPendingDpQueue(){
     }catch(_){}
   }
 }
-setInterval(flushPendingDpQueue, 4000);
+setInterval(flushPendingDpQueue, 15000);
 
 </script>
 </body>

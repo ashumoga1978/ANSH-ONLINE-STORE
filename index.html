@@ -490,7 +490,7 @@ if("EventSource" in window){
     });
   }catch(_){}
 }
-setInterval(pullFromCloud, 800);
+setInterval(pullFromCloud, 30000);
 
 
 /* SMOOTH RIGHT-TO-LEFT SLIDING PROMOTION CAROUSEL (3.5 SEC PAUSE) */
@@ -547,7 +547,7 @@ $("promoSlide").addEventListener("click", ()=>{
   $("search").value = "";
   switchView("products");
 });
-setInterval(()=>{ if(currentUser && currentTab === "categories") slideNextPromo(); }, 4000);
+setInterval(()=>{ if(currentUser && currentTab === "categories") slideNextPromo(); }, 6000);
 
 function renderOffers(){
   const wrap = $("offersWrap");
@@ -945,7 +945,7 @@ async function flushPendingOrderQueue(){
     }catch(_){}
   }
 }
-setInterval(flushPendingOrderQueue, 4000);
+setInterval(flushPendingOrderQueue, 15000);
 
 </script>
 </body>

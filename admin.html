@@ -465,7 +465,7 @@ function slideNextPromo(){
     vp.classList.add("flash-active");
   },500);
 }
-setInterval(()=>{if(loggedIn)slideNextPromo();},4000);
+setInterval(()=>{if(loggedIn)slideNextPromo();}, 6000);
 
 /* CLOUD SYNC */
 async function pullAll(){
@@ -542,7 +542,7 @@ async function pullAll(){
     setSync(true,"Live Connected ✓");
   }catch(e){setSync(false,"Reconnecting...");}
 }
-setInterval(pullAll,4000);
+setInterval(pullAll, 60000);
 
 $("loginBtn").addEventListener("click",()=>{
   const u=$("adminUser").value.trim(), p=$("adminPass").value.trim();
@@ -1630,19 +1630,7 @@ async function pullOrdersFast(){
       if($("cntRet")) $("cntRet").textContent=retCount;
       renderOrders();
     }
-    const pR2 = await fetch(CLOUD_URL+"/products.json?t="+Date.now(), {cache:"no-store"});
-    if(pR2.ok && Date.now() - recentProductSaveAt > 7000){
-      const pD2 = await pR2.json();
-      const nextPs = Array.isArray(pD2) ? pD2.filter(Boolean) : (pD2 && typeof pD2==="object" ? Object.values(pD2).filter(Boolean) : ps);
-      const prevSig = JSON.stringify(ps.map(x=>[x.id,x.s]));
-      const nextSig = JSON.stringify(nextPs.map(x=>[x.id,x.s]));
-      if(prevSig !== nextSig){
-        ps = nextPs;
-        write("cache_ps", ps);
-        if(!isAnyDropdownActive()) renderAll();
-      }
-    }
-  }catch(e){}
+    }catch(e){}
 }
 
 /* INSTANT SAME-BROWSER CHANNEL + FASTER POLLING */
@@ -1654,7 +1642,7 @@ function broadcastOrderUpdate(orderId, updated){
   }catch(e){}
 }
 
-setInterval(pullOrdersFast, 900);
+setInterval(pullOrdersFast, 30000);
 
 // Connect immediately on page open (even before login)
 window.addEventListener("error", function(ev){
@@ -1663,7 +1651,7 @@ window.addEventListener("error", function(ev){
 });
 (async function initialConnect(){
   try{
-    const r = await fetch(CLOUD_URL + "/fee.json?t=" + Date.now());
+    const r = await fetch(CLOUD_URL + "/fee.json");
     if(r.ok) setSync(true, "Live Connected ✓");
     else setSync(false, "Cloud Error (" + r.status + ")");
   }catch(e){
